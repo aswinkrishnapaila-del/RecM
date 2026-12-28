@@ -59,8 +59,15 @@ export function MovieCarousel({ items, activeIndex, loading = false, onSelectInd
       aria-label="Recommended films"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === "ArrowLeft" && activeIndex > 0) { e.preventDefault(); onSelectIndex(activeIndex - 1); }
-        if (e.key === "ArrowRight" && activeIndex < items.length - 1) { e.preventDefault(); onSelectIndex(activeIndex + 1); }
+        if (e.key === "ArrowLeft" && activeIndex > 0) {
+          e.preventDefault();
+          e.currentTarget.focus({ preventScroll: true });
+          onSelectIndex(activeIndex - 1);
+        } else if (e.key === "ArrowRight" && activeIndex < items.length - 1) {
+          e.preventDefault();
+          e.currentTarget.focus({ preventScroll: true });
+          onSelectIndex(activeIndex + 1);
+        }
       }}
       className="relative flex h-[410px] w-full items-center justify-center overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-white/30"
       style={{ perspective: "1100px" }}

@@ -95,9 +95,13 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   }, [seedTitle, qualityWeight, reqKey]);
 
   const chooseSeed = (movie: Movie) => {
-    setCustomSeed(movie.title);
+    if (movie.title !== seedTitle) {
+      setCustomSeed(movie.title);
+      setRecommendations([]);
+    } else if (error !== null) {
+      setRetryTick((t) => t + 1);
+    }
     setSelected(movie);
-    setRecommendations([]);
     setActiveIndex(0);
     setDropdownOpen(false);
     setDetailMovie(null);
