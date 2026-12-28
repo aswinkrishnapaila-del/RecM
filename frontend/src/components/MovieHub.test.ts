@@ -11,37 +11,29 @@ import { computeCoverflowSlot } from "../lib/coverflow.ts";
 
 const frontendRoot = resolve(import.meta.dirname, "../..");
 
-const sampleRecs: Recommendation[] = [
-  {
-    id: 1,
-    title: "The Prestige",
-    overview: "Rival magicians.",
-    genres: ["Drama", "Mystery", "Thriller"],
-    director: "Christopher Nolan",
-    release_year: 2006,
-    vote_average: 8.0,
-    vote_count: 4510,
-    weighted_score: 7.7,
-    poster_url: "https://example.com/prestige.jpg",
-    similarity: 0.42,
-    hybrid_score: 0.58,
-    shared_genres: ["Mystery", "Thriller"],
-  },
-  {
-    id: 2,
-    title: "Interstellar",
-    overview: "Through a wormhole.",
-    genres: ["Adventure", "Science Fiction"],
-    director: "Christopher Nolan",
-    release_year: 2014,
-    vote_average: 8.1,
-    vote_count: 10867,
-    weighted_score: 7.9,
-    poster_url: "https://example.com/interstellar.jpg",
-    similarity: 0.39,
-    hybrid_score: 0.54,
-    shared_genres: ["Science Fiction"],
-  },
+const makeRec = (id: number, title: string, score = 0.5): Recommendation => ({
+  id,
+  title,
+  overview: `Synopsis for ${title}.`,
+  genres: ["Drama", "Mystery", "Thriller"],
+  director: "Christopher Nolan",
+  release_year: 2006 + id,
+  vote_average: 8.0,
+  vote_count: 4510,
+  weighted_score: 7.7,
+  poster_url: `https://example.com/${id}.jpg`,
+  similarity: 0.42,
+  hybrid_score: score,
+  shared_genres: ["Mystery", "Thriller"],
+});
+
+const sixRecs: Recommendation[] = [
+  makeRec(1, "The Prestige", 0.58),
+  makeRec(2, "Interstellar", 0.54),
+  makeRec(3, "Memento", 0.5),
+  makeRec(4, "Inception", 0.48),
+  makeRec(5, "Dunkirk", 0.44),
+  makeRec(6, "Tenet", 0.4),
 ];
 
 test("computeCoverflowSlot positions center card upright at 1.06 scale and tilts side cards at 0.86", () => {
@@ -57,7 +49,7 @@ test("computeCoverflowSlot positions center card upright at 1.06 scale and tilts
   assert.equal(computeCoverflowSlot(4).opacity, 0);
 });
 
-test("MovieCarousel, MovieHub, and App render expected controls and Liquid Glass wrappers", async () => {
+test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, and persistent animation scope", async () => {
   const server = await createServer({
     root: frontendRoot,
     server: { middlewareMode: true },
@@ -69,13 +61,14 @@ test("MovieCarousel, MovieHub, and App render expected controls and Liquid Glass
       MovieCarousel: (props: {
         items: Recommendation[];
         activeIndex: number;
+        loading?: boolean;
         onSelectIndex: (i: number) => void;
         onInspect: (m: Recommendation) => void;
       }) => React.ReactElement;
     };
     const carouselHtml = renderToStaticMarkup(
       createElement(carouselMod.MovieCarousel, {
-        items: sampleRecs,
+        items: sixRecs,
         activeIndex: 0,
         onSelectIndex: () => {},
         onInspect: () => {},
@@ -86,14 +79,31 @@ test("MovieCarousel, MovieHub, and App render expected controls and Liquid Glass
     assert.match(carouselHtml, /Next recommendation/);
     assert.equal((carouselHtml.match(/data-liquid-glass/g) ?? []).length, 3);
     assert.match(carouselHtml, /z-index:20/);
+    assert.match(carouselHtml, /data-card-index="4"[^>]*aria-hidden="true"/);
+    assert.match(carouselHtml, /data-card-index="4"[^>]*pointer-events:none/);
+    assert.match(carouselHtml, /data-card-index="0"[^>]*><button[^>]*tabindex="0"[^>]*>[\s\S]*?The Prestige/i);
+    assert.match(carouselHtml, /data-card-index="1"[^>]*><button[^>]*tabindex="-1"[^>]*>[\s\S]*?Interstellar/i);
+
+    const loadingHtml = renderToStaticMarkup(
+      createElement(carouselMod.MovieCarousel, {
+        items: [],
+        activeIndex: 0,
+        loading: true,
+        onSelectIndex: () => {},
+        onInspect: () => {},
+      }),
+    );
+    assert.match(loadingHtml, /Loading recommendations/i);
+    assert.doesNotMatch(loadingHtml, /No recommendations loaded/i);
 
     const hubMod = (await server.ssrLoadModule("/src/components/MovieHub.tsx")) as {
       MovieHub: (props: { initialMovies?: Recommendation[] }) => React.ReactElement;
     };
-    const hubHtml = renderToStaticMarkup(createElement(hubMod.MovieHub, { initialMovies: sampleRecs }));
+    const hubHtml = renderToStaticMarkup(createElement(hubMod.MovieHub, { initialMovies: sixRecs }));
     assert.match(hubHtml, /Search 4,803 films/i);
     assert.match(hubHtml, /quality weight/i);
     assert.match(hubHtml, /0\.25/);
+    assert.match(hubHtml, /Loading recommendations/i);
 
     const appMod = (await server.ssrLoadModule("/src/App.tsx")) as {
       default: () => React.ReactElement;
@@ -103,11 +113,13 @@ test("MovieCarousel, MovieHub, and App render expected controls and Liquid Glass
     assert.match(appHtml, /Enter Studio/);
 
     const carouselSrc = readFileSync(resolve(frontendRoot, "src/components/MovieCarousel.tsx"), "utf-8");
-    for (const sym of ["createScope", "animate", "scope.revert()", "ArrowLeft", "ArrowRight"]) {
+    for (const sym of ["createScope", "animate", "scope.revert()", "useLayoutEffect", "utils.set", "ArrowLeft", "ArrowRight"]) {
       assert.ok(carouselSrc.includes(sym), `MovieCarousel missing ${sym}`);
     }
+    assert.ok(carouselSrc.includes("[activeIndex, items]"), "MovieCarousel effect must watch [activeIndex, items]");
+
     const hubSrc = readFileSync(resolve(frontendRoot, "src/components/MovieHub.tsx"), "utf-8");
-    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie"]) {
+    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)"]) {
       assert.ok(hubSrc.includes(sym), `MovieHub missing ${sym}`);
     }
   } finally {

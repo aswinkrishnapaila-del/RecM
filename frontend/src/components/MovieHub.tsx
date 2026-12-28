@@ -12,12 +12,14 @@ import { fetchMovies, fetchRecommendations, type Movie, type Recommendation } fr
 export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const hubRef = useRef<HTMLElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
+  const [initialSeed] = useState(() => initialMovies[0]?.title ?? "Inception");
   const [customSeed, setCustomSeed] = useState<string | null>(null);
   const [qualityWeight, setQualityWeight] = useState(0.25);
   const [query, setQuery] = useState("");
-  const [remoteResults, setRemoteResults] = useState<Movie[]>([]);
+  const [catalogFallback, setCatalogFallback] = useState<Movie[]>([]);
+  const [remoteSearch, setRemoteSearch] = useState<{ query: string; results: Movie[]; error: string | null }>({ query: "", results: [], error: null });
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [selected, setSelected] = useState<Movie | null>(initialMovies[0] ?? null);
+  const [selected, setSelected] = useState<Movie | null>(() => initialMovies[0] ?? null);
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [detailMovie, setDetailMovie] = useState<Recommendation | null>(null);
@@ -25,8 +27,12 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const [errorState, setErrorState] = useState<{ key: string; message: string } | null>(null);
   const [retryTick, setRetryTick] = useState(0);
 
-  const seedTitle = customSeed ?? initialMovies[0]?.title ?? "Inception";
-  const searchResults = query.trim() ? remoteResults : initialMovies;
+  const seedTitle = customSeed ?? initialSeed;
+  const emptyCatalog = initialMovies.length > 0 ? initialMovies : catalogFallback;
+  const trimmedQuery = query.trim();
+  const searchResults = !trimmedQuery ? emptyCatalog : remoteSearch.query === trimmedQuery ? remoteSearch.results : [];
+  const searchError = trimmedQuery && remoteSearch.query === trimmedQuery ? remoteSearch.error : null;
+  const searchSettled = !trimmedQuery || remoteSearch.query === trimmedQuery;
   const reqKey = `${seedTitle}::${qualityWeight}::${retryTick}`;
   const error = errorState?.key === reqKey ? errorState.message : null;
   const loading = loadedKey !== reqKey && error === null;
@@ -48,22 +54,32 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   }, []);
 
   useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed) return;
+    if (!dropdownOpen || initialMovies.length > 0 || catalogFallback.length > 0) return;
+    const ctrl = new AbortController();
+    fetchMovies("", ctrl.signal).then((rows) => { if (!ctrl.signal.aborted) setCatalogFallback(rows); }).catch(() => {});
+    return () => ctrl.abort();
+  }, [dropdownOpen, initialMovies.length, catalogFallback.length]);
+
+  useEffect(() => {
+    if (!trimmedQuery) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      fetchMovies(trimmed, ctrl.signal).then(setRemoteResults).catch((err) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-      });
+      fetchMovies(trimmedQuery, ctrl.signal)
+        .then((results) => { if (!ctrl.signal.aborted) setRemoteSearch({ query: trimmedQuery, results, error: null }); })
+        .catch((err) => {
+          if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+          setRemoteSearch({ query: trimmedQuery, results: [], error: err instanceof Error ? err.message : "Search failed" });
+        });
     }, 220);
     return () => { clearTimeout(timer); ctrl.abort(); };
-  }, [query]);
+  }, [trimmedQuery]);
 
   useEffect(() => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       fetchRecommendations(seedTitle, qualityWeight, 10, ctrl.signal)
         .then((res) => {
+          if (ctrl.signal.aborted) return;
           setSelected(res.selected);
           setRecommendations(res.recommendations);
           setActiveIndex((prev) => Math.min(prev, Math.max(0, res.recommendations.length - 1)));
@@ -71,15 +87,17 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
           setLoadedKey(reqKey);
         })
         .catch((err) => {
-          if (err instanceof DOMException && err.name === "AbortError") return;
+          if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
           setErrorState({ key: reqKey, message: err instanceof Error ? err.message : "Failed to load recommendations" });
         });
     }, 120);
     return () => { clearTimeout(timer); ctrl.abort(); };
   }, [seedTitle, qualityWeight, reqKey]);
 
-  const chooseSeed = (title: string) => {
-    setCustomSeed(title);
+  const chooseSeed = (movie: Movie) => {
+    setCustomSeed(movie.title);
+    setSelected(movie);
+    setRecommendations([]);
     setActiveIndex(0);
     setDropdownOpen(false);
     setDetailMovie(null);
@@ -95,25 +113,35 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
             <p className="font-mono text-[11px] tracking-[0.22em] text-zinc-400 uppercase">CINEMATCH · STUDIO WORKSPACE</p>
             <h1 className="mt-1 font-serif text-3xl tracking-tight text-zinc-50 md:text-4xl">Hybrid Resonance Deck</h1>
           </div>
-          <div ref={searchBoxRef} className="relative w-full md:w-80">
+          <div
+            ref={searchBoxRef}
+            onKeyDown={(e) => { if (e.key === "Escape") setDropdownOpen(false); }}
+            onBlur={(e) => { if (!searchBoxRef.current?.contains(e.relatedTarget as Node | null)) setDropdownOpen(false); }}
+            className="relative w-full md:w-80"
+          >
             <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-zinc-400" />
             <Input
               value={query}
               placeholder="Search 4,803 films..."
               aria-label="Search 4,803 films"
               onFocus={() => setDropdownOpen(true)}
-              onKeyDown={(e) => { if (e.key === "Escape") setDropdownOpen(false); }}
               onChange={(e) => { setQuery(e.target.value); setDropdownOpen(true); }}
               className="h-9 border-white/15 bg-white/[0.04] pl-9 text-sm text-zinc-100 placeholder:text-zinc-500"
             />
-            {dropdownOpen && searchResults.length > 0 && (
+            {dropdownOpen && (searchResults.length > 0 || searchError || (trimmedQuery && searchSettled)) && (
               <div className="absolute z-40 mt-2 max-h-72 w-full overflow-y-auto rounded-xl border border-white/15 bg-zinc-950/95 p-1 shadow-2xl backdrop-blur-md">
-                {searchResults.map((m) => (
-                  <button key={m.id} type="button" onClick={() => chooseSeed(m.title)} className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-zinc-200 hover:bg-white/10">
-                    <span className="truncate font-medium">{m.title}</span>
-                    <span className="ml-2 shrink-0 font-mono text-[11px] text-zinc-400">{m.release_year ?? "N/A"}</span>
-                  </button>
-                ))}
+                {searchError ? (
+                  <p className="px-3 py-2 text-xs text-red-300">{searchError}</p>
+                ) : searchResults.length === 0 ? (
+                  <p className="px-3 py-2 text-xs text-zinc-400">No matching films.</p>
+                ) : (
+                  searchResults.map((m) => (
+                    <button key={m.id} type="button" onClick={() => chooseSeed(m)} className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-zinc-200 hover:bg-white/10">
+                      <span className="truncate font-medium">{m.title}</span>
+                      <span className="ml-2 shrink-0 font-mono text-[11px] text-zinc-400">{m.release_year ?? "N/A"}</span>
+                    </button>
+                  ))
+                )}
               </div>
             )}
           </div>
@@ -141,12 +169,12 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
         {error && (
           <div className="flex items-center justify-between rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
             <span>{error}</span>
-            <Button size="sm" variant="outline" onClick={() => setRetryTick((t) => t + 1)} className="border-red-400/30 bg-transparent text-red-100 hover:bg-red-500/20">Retry</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setRetryTick((t) => t + 1)} className="border-red-400/30 bg-transparent text-red-100 hover:bg-red-500/20">Retry</Button>
           </div>
         )}
 
         <section className="hub-enter space-y-5">
-          <MovieCarousel items={recommendations} activeIndex={activeIndex} onSelectIndex={setActiveIndex} onInspect={setDetailMovie} />
+          <MovieCarousel items={recommendations} activeIndex={activeIndex} loading={loading} onSelectIndex={setActiveIndex} onInspect={setDetailMovie} />
           {activeRec && (
             <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-5 md:flex-row md:items-center">
               <div className="space-y-2">
@@ -183,7 +211,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
               </div>
               <p className="text-sm leading-relaxed text-zinc-300">{detailMovie.overview || "No synopsis available."}</p>
               <DialogFooter className="border-white/10 bg-zinc-900/60">
-                <Button type="button" onClick={() => chooseSeed(detailMovie.title)} className="rounded-full bg-zinc-100 text-zinc-950 hover:bg-white">
+                <Button type="button" onClick={() => chooseSeed(detailMovie)} className="rounded-full bg-zinc-100 text-zinc-950 hover:bg-white">
                   Use as Seed Movie
                 </Button>
               </DialogFooter>

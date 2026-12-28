@@ -10,9 +10,11 @@ function App() {
   useEffect(() => {
     const ctrl = new AbortController();
     fetchMovies("", ctrl.signal)
-      .then(setFeatured)
+      .then((rows) => {
+        if (!ctrl.signal.aborted) setFeatured(rows);
+      })
       .catch((err) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
       });
     return () => ctrl.abort();
   }, []);

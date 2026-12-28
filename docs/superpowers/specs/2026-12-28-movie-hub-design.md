@@ -13,7 +13,7 @@ Mobbin MCP was previously refused (`Mobbin MCP requires a paid plan`) and was no
   - Supports click-to-focus on side cards, click-to-inspect on the active center card, circular `<Glass>`-wrapped Left/Right navigation buttons refracting the posters behind them, `<Glass>`-wrapped match % pill on the active card, and keyboard `ArrowLeft`/`ArrowRight` navigation (`tabIndex={0}`).
 - **`MovieHub.tsx`:**
   - Uses Anime.js (`animate`, `createScope`, `stagger`) on mount for a crisp editorial entrance.
-  - Uses `shadcn/ui` `Input` with a 250ms debounced `fetchMovies(q, signal)` search dropdown (keyboard/click selection, outside-click/Escape dismiss), `Slider` (`min=0, max=0.5, step=0.05`) adjusting `quality_weight` live with a 120ms debounced `AbortController`-managed `fetchRecommendations(...)`, `Badge` for shared genres & match %, and controlled `Dialog` showing full synopsis, director, year, rating, and `"Use as Seed Movie"`.
+  - Uses `shadcn/ui` `Input` with a 220ms debounced `fetchMovies(q, signal)` search dropdown (keyboard/click selection, outside-click/Escape/blur dismiss), `Slider` (`min=0, max=0.5, step=0.05`) adjusting `quality_weight` live with a 120ms debounced `AbortController`-managed `fetchRecommendations(...)`, `Badge` for shared genres & match %, and controlled `Dialog` showing full synopsis, director, year, rating, and `"Use as Seed Movie"`.
 - **`App.tsx` & `api.ts`:**
   - `App.tsx` fetches `fetchMovies("")` once on mount (passing top 4 stills to `EntryPortal` and initial catalog to `MovieHub`), displays `EntryPortal` first, and transitions into `MovieHub` when `onEnter()` fires.
   - `api.ts` rethrows `AbortError` inside `requestJson` error-body parsing so cancelled fetches never trigger spurious error banners.
