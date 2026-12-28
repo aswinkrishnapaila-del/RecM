@@ -44,16 +44,17 @@ def _make_artifacts(tmp_path: Path) -> Path:
 
 def test_cors_and_movies_endpoints(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
     from backend.api import create_app
 
-    app = create_app(_make_artifacts(tmp_path))
-    with TestClient(app) as client:
+    artifacts = _make_artifacts(tmp_path)
+    with TestClient(create_app(artifacts)) as client:
         res = client.get("/movies", headers={"Origin": "http://localhost:5173"})
         assert res.status_code == 200
-        assert res.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        assert res.headers.get("access-control-allow-origin") == "*"
         opt = client.options("/movies", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"})
         assert opt.status_code == 200
-        assert opt.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        assert opt.headers.get("access-control-allow-origin") == "*"
         movies = res.json()["movies"]
         assert len(movies) == 5
         assert [m["id"] for m in movies] == [3, 4, 5, 1, 2]
@@ -68,6 +69,13 @@ def test_cors_and_movies_endpoints(tmp_path: Path, monkeypatch):
         safe_res = client.get("/movies", params={"q": "c++("})
         assert safe_res.status_code == 200
         assert safe_res.json()["movies"] == []
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "http://localhost:5173, https://cinematch.pages.dev/")
+    with TestClient(create_app(artifacts)) as client:
+        ok = client.get("/movies", headers={"Origin": "https://cinematch.pages.dev"})
+        assert ok.headers.get("access-control-allow-origin") == "https://cinematch.pages.dev"
+        denied = client.get("/movies", headers={"Origin": "https://evil.example"})
+        assert denied.headers.get("access-control-allow-origin") is None
 
 
 def test_recommend_hybrid_rerank_shared_genres_and_validation(tmp_path: Path, monkeypatch):

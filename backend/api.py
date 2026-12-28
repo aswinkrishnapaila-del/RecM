@@ -21,6 +21,12 @@ FALLBACK_POSTER = "data:image/svg+xml;utf8," + quote(
 )
 
 
+def _parse_allowed_origins() -> list[str]:
+    """Parse comma-separated ALLOWED_ORIGINS env var (defaults to ['*'] for local dev)."""
+    raw = os.getenv("ALLOWED_ORIGINS", "*").strip()
+    return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()] or ["*"]
+
+
 @lru_cache(maxsize=512)
 def _fetch_tmdb_poster(movie_id: int, api_key: str) -> str | None:
     """Fetch TMDB v3 w500 poster URL with a 2.5s timeout; cache definite results only."""
@@ -92,7 +98,7 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
         yield
 
     api = FastAPI(title="RecM Movie Recommender API", lifespan=lifespan)
-    api.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
+    api.add_middleware(CORSMiddleware, allow_origins=_parse_allowed_origins(), allow_methods=["*"], allow_headers=["*"])
 
     @api.get("/movies")
     def list_movies(q: str = "", genre: str = "") -> dict:
