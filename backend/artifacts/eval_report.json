@@ -1,0 +1,197 @@
+{
+  "metrics": {
+    "precision_at_5": 0.79,
+    "recall_at_5": 0.79,
+    "ndcg_at_5": 0.785033,
+    "catalog_coverage": 0.17385,
+    "intra_list_diversity": 0.578837,
+    "avg_query_latency_ms": 0.073725
+  },
+  "anchors": {
+    "Inception": [
+      {
+        "id": 1124,
+        "title": "The Prestige",
+        "director": "Christopher Nolan",
+        "similarity": 0.2272,
+        "hybrid_score": 0.3668
+      },
+      {
+        "id": 155,
+        "title": "The Dark Knight",
+        "director": "Christopher Nolan",
+        "similarity": 0.1627,
+        "hybrid_score": 0.3601
+      },
+      {
+        "id": 157336,
+        "title": "Interstellar",
+        "director": "Christopher Nolan",
+        "similarity": 0.1649,
+        "hybrid_score": 0.3522
+      },
+      {
+        "id": 77,
+        "title": "Memento",
+        "director": "Christopher Nolan",
+        "similarity": 0.1993,
+        "hybrid_score": 0.3488
+      },
+      {
+        "id": 138697,
+        "title": "Don Jon",
+        "director": "Joseph Gordon-Levitt",
+        "similarity": 0.3259,
+        "hybrid_score": 0.3172
+      }
+    ],
+    "The Dark Knight": [
+      {
+        "id": 49026,
+        "title": "The Dark Knight Rises",
+        "director": "Christopher Nolan",
+        "similarity": 0.5581,
+        "hybrid_score": 0.6072
+      },
+      {
+        "id": 272,
+        "title": "Batman Begins",
+        "director": "Christopher Nolan",
+        "similarity": 0.5195,
+        "hybrid_score": 0.5673
+      },
+      {
+        "id": 364,
+        "title": "Batman Returns",
+        "director": "Tim Burton",
+        "similarity": 0.3665,
+        "hybrid_score": 0.3763
+      },
+      {
+        "id": 1124,
+        "title": "The Prestige",
+        "director": "Christopher Nolan",
+        "similarity": 0.2125,
+        "hybrid_score": 0.3558
+      },
+      {
+        "id": 27205,
+        "title": "Inception",
+        "director": "Christopher Nolan",
+        "similarity": 0.1627,
+        "hybrid_score": 0.3552
+      }
+    ],
+    "Toy Story": [
+      {
+        "id": 863,
+        "title": "Toy Story 2",
+        "director": "John Lasseter",
+        "similarity": 0.6226,
+        "hybrid_score": 0.6177
+      },
+      {
+        "id": 10193,
+        "title": "Toy Story 3",
+        "director": "Lee Unkrich",
+        "similarity": 0.4866,
+        "hybrid_score": 0.5383
+      },
+      {
+        "id": 14160,
+        "title": "Up",
+        "director": "Pete Docter",
+        "similarity": 0.139,
+        "hybrid_score": 0.2941
+      },
+      {
+        "id": 585,
+        "title": "Monsters, Inc.",
+        "director": "Pete Docter",
+        "similarity": 0.1583,
+        "hybrid_score": 0.2921
+      },
+      {
+        "id": 137106,
+        "title": "The Lego Movie",
+        "director": "Phil Lord",
+        "similarity": 0.1653,
+        "hybrid_score": 0.2804
+      }
+    ],
+    "Interstellar": [
+      {
+        "id": 286217,
+        "title": "The Martian",
+        "director": "Ridley Scott",
+        "similarity": 0.2532,
+        "hybrid_score": 0.3741
+      },
+      {
+        "id": 27205,
+        "title": "Inception",
+        "director": "Christopher Nolan",
+        "similarity": 0.1649,
+        "hybrid_score": 0.3568
+      },
+      {
+        "id": 155,
+        "title": "The Dark Knight",
+        "director": "Christopher Nolan",
+        "similarity": 0.1487,
+        "hybrid_score": 0.3495
+      },
+      {
+        "id": 118340,
+        "title": "Guardians of the Galaxy",
+        "director": "James Gunn",
+        "similarity": 0.1754,
+        "hybrid_score": 0.3431
+      },
+      {
+        "id": 1124,
+        "title": "The Prestige",
+        "director": "Christopher Nolan",
+        "similarity": 0.1614,
+        "hybrid_score": 0.3175
+      }
+    ],
+    "Avatar": [
+      {
+        "id": 679,
+        "title": "Aliens",
+        "director": "James Cameron",
+        "similarity": 0.3533,
+        "hybrid_score": 0.4337
+      },
+      {
+        "id": 54138,
+        "title": "Star Trek Into Darkness",
+        "director": "J.J. Abrams",
+        "similarity": 0.2632,
+        "hybrid_score": 0.3575
+      },
+      {
+        "id": 280,
+        "title": "Terminator 2: Judgment Day",
+        "director": "James Cameron",
+        "similarity": 0.2166,
+        "hybrid_score": 0.3392
+      },
+      {
+        "id": 348,
+        "title": "Alien",
+        "director": "Ridley Scott",
+        "similarity": 0.1753,
+        "hybrid_score": 0.3224
+      },
+      {
+        "id": 597,
+        "title": "Titanic",
+        "director": "James Cameron",
+        "similarity": 0.1783,
+        "hybrid_score": 0.3119
+      }
+    ]
+  }
+}
