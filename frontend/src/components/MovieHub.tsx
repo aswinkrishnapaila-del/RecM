@@ -8,10 +8,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { fetchMovies, fetchRecommendations, type CarouselMovie, type Movie, type Recommendation } from "@/lib/api";
+import { readWatchlist, toggleWatchlistItem } from "@/lib/watchlist";
 
 const GENRES = ["Sci-Fi", "Thriller", "Animation", "Drama", "Action", "Crime"] as const;
-const WL_KEY = "cinematch_watchlist";
-const readWatchlist = (): Movie[] => { try { const r = typeof window !== "undefined" ? JSON.parse(localStorage.getItem(WL_KEY) ?? "[]") : []; return Array.isArray(r) ? r.filter((m): m is Movie => Boolean(m && typeof m.id === "number" && typeof m.title === "string")).slice(0, 20) : []; } catch { return []; } };
 
 export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const hubRef = useRef<HTMLElement>(null);
@@ -31,8 +30,8 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const [errorState, setErrorState] = useState<{ key: string; message: string } | null>(null);
   const [retryTick, setRetryTick] = useState(0);
   const [activeGenre, setActiveGenre] = useState<string | null>(null);
-  const [genreFeed, setGenreFeed] = useState<{ genre: string; items: Movie[]; error: string | null }>({ genre: "", items: [], error: null });
-  const [watchlist, setWatchlist] = useState<Movie[]>(readWatchlist);
+  const [genreFeed, setGenreFeed] = useState<{ key: string; items: Movie[]; error: string | null }>({ key: "", items: [], error: null });
+  const [watchlist, setWatchlist] = useState<Movie[]>(() => readWatchlist());
   const [watchlistOpen, setWatchlistOpen] = useState(false);
 
   const seedTitle = customSeed ?? initialSeed;
@@ -42,9 +41,11 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const searchError = trimmedQuery && remoteSearch.query === trimmedQuery ? remoteSearch.error : null;
   const searchSettled = !trimmedQuery || remoteSearch.query === trimmedQuery;
   const reqKey = `${seedTitle}::${qualityWeight}::${retryTick}`;
-  const carouselItems: CarouselMovie[] = activeGenre ? (genreFeed.genre === activeGenre ? genreFeed.items : []) : recommendations;
-  const error = activeGenre ? (genreFeed.genre === activeGenre ? genreFeed.error : null) : (errorState?.key === reqKey ? errorState.message : null);
-  const loading = activeGenre ? (genreFeed.genre !== activeGenre && error === null) : (loadedKey !== reqKey && error === null);
+  const genreKey = activeGenre ? `${activeGenre}::${retryTick}` : "";
+  const genreSettled = activeGenre !== null && genreFeed.key === genreKey;
+  const carouselItems: CarouselMovie[] = activeGenre ? (genreSettled ? genreFeed.items : []) : recommendations;
+  const error = activeGenre ? (genreSettled ? genreFeed.error : null) : (errorState?.key === reqKey ? errorState.message : null);
+  const loading = activeGenre ? (!genreSettled && error === null) : (loadedKey !== reqKey && error === null);
   const watchlistIds = new Set(watchlist.map((m) => m.id));
 
   useEffect(() => {
@@ -88,10 +89,18 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
     if (!activeGenre) return;
     const ctrl = new AbortController();
     fetchMovies("", ctrl.signal, activeGenre)
-      .then((items) => { if (!ctrl.signal.aborted) { setGenreFeed({ genre: activeGenre, items, error: null }); setActiveIndex(0); } })
-      .catch((err) => { if (!ctrl.signal.aborted && !(err instanceof DOMException && err.name === "AbortError")) setGenreFeed({ genre: activeGenre, items: [], error: err instanceof Error ? err.message : "Genre lookup failed" }); });
+      .then((items) => {
+        if (!ctrl.signal.aborted) {
+          setGenreFeed({ key: genreKey, items, error: null });
+          setActiveIndex(0);
+        }
+      })
+      .catch((err) => {
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+        setGenreFeed({ key: genreKey, items: [], error: err instanceof Error ? err.message : "Genre lookup failed" });
+      });
     return () => ctrl.abort();
-  }, [activeGenre, retryTick]);
+  }, [activeGenre, genreKey]);
 
   useEffect(() => {
     if (activeGenre) return;
@@ -129,11 +138,9 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
     setWatchlistOpen(false);
   };
 
-  const toggleWatchlist = (movie: Movie) => setWatchlist((prev) => {
-    const next = prev.some((m) => m.id === movie.id) ? prev.filter((m) => m.id !== movie.id) : [movie, ...prev].slice(0, 20);
-    try { localStorage.setItem(WL_KEY, JSON.stringify(next)); } catch {}
-    return next;
-  });
+  const toggleWatchlist = (movie: Movie) => {
+    setWatchlist(toggleWatchlistItem(watchlist, movie));
+  };
 
   const activeRec = carouselItems[activeIndex] ?? null;
 
@@ -185,7 +192,21 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
         <div className="hub-enter flex flex-wrap items-center gap-2">
           <span className="font-mono text-[10px] tracking-[0.18em] text-zinc-500 uppercase">Explore Genre</span>
           {GENRES.map((g) => (
-            <Button key={g} type="button" size="sm" variant={activeGenre === g ? "default" : "outline"} aria-pressed={activeGenre === g} onClick={() => { setActiveGenre((p) => (p === g ? null : g)); setActiveIndex(0); }} className={`h-7 rounded-full px-3 text-xs ${activeGenre === g ? "bg-zinc-100 text-zinc-950" : "border-white/15 bg-transparent text-zinc-300 hover:bg-white/10"}`}>{g}</Button>
+            <Button
+              key={g}
+              type="button"
+              size="sm"
+              variant={activeGenre === g ? "default" : "outline"}
+              aria-pressed={activeGenre === g}
+              onClick={() => {
+                setActiveGenre((p) => (p === g ? null : g));
+                setRetryTick((t) => t + 1);
+                setActiveIndex(0);
+              }}
+              className={`h-7 rounded-full px-3 text-xs ${activeGenre === g ? "bg-zinc-100 text-zinc-950" : "border-white/15 bg-transparent text-zinc-300 hover:bg-white/10"}`}
+            >
+              {g}
+            </Button>
           ))}
         </div>
 
@@ -221,7 +242,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
             <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-5 md:flex-row md:items-center">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge className="bg-zinc-100 font-mono text-[10px] text-zinc-950">{typeof activeRec.hybrid_score === "number" ? `${Math.round(activeRec.hybrid_score * 100)}% MATCH` : `★ ${activeRec.vote_average.toFixed(1)}`}</Badge>
+                  <Badge className="bg-zinc-100 font-mono text-[10px] text-zinc-950">{typeof activeRec.hybrid_score === "number" && Number.isFinite(activeRec.hybrid_score) ? `${Math.round(activeRec.hybrid_score * 100)}% MATCH` : `★ ${activeRec.vote_average.toFixed(1)}`}</Badge>
                   {(activeRec.shared_genres ?? activeRec.genres).map((g) => <Badge key={g} variant="secondary" className="bg-white/10 text-zinc-200">{g}</Badge>)}
                   {loading && <span className="font-mono text-[10px] text-zinc-500 uppercase">Updating…</span>}
                 </div>
@@ -249,12 +270,12 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
               </DialogHeader>
               <div className="flex flex-wrap gap-1.5">
                 {(detailMovie.shared_genres ?? detailMovie.genres).map((g) => <Badge key={g} className="bg-white/15 text-zinc-100">{g}</Badge>)}
-                {typeof detailMovie.hybrid_score === "number" && <Badge variant="outline" className="border-white/20 font-mono text-zinc-300">{Math.round(detailMovie.hybrid_score * 100)}% MATCH</Badge>}
+                {typeof detailMovie.hybrid_score === "number" && Number.isFinite(detailMovie.hybrid_score) && <Badge variant="outline" className="border-white/20 font-mono text-zinc-300">{Math.round(detailMovie.hybrid_score * 100)}% MATCH</Badge>}
               </div>
               <p className="text-sm leading-relaxed text-zinc-300">{detailMovie.overview || "No synopsis available."}</p>
               <DialogFooter className="gap-2 border-white/10 bg-zinc-900/60">
                 <Button type="button" variant="outline" onClick={() => toggleWatchlist(detailMovie)} className="rounded-full border-white/20 bg-transparent text-zinc-100 hover:bg-white/10">
-                  {watchlistIds.has(detailMovie.id) ? "Saved to Watchlist" : "Save to Watchlist"}
+                  {watchlistIds.has(detailMovie.id) ? "Remove from Watchlist" : "Save to Watchlist"}
                 </Button>
                 <Button type="button" onClick={() => chooseSeed(detailMovie)} className="rounded-full bg-zinc-100 text-zinc-950 hover:bg-white">
                   Use as Seed Movie
@@ -267,13 +288,26 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
 
       <Dialog open={watchlistOpen} onOpenChange={setWatchlistOpen}>
         <DialogContent className="border border-white/15 bg-zinc-950 text-zinc-100 sm:max-w-md">
-          <DialogHeader><DialogTitle className="font-serif text-2xl text-zinc-50">Watchlist ({watchlist.length}/20)</DialogTitle></DialogHeader>
-          <div className="max-h-72 space-y-2 overflow-y-auto">{watchlist.length === 0 ? <p className="text-sm text-zinc-400">No films saved yet.</p> : watchlist.map((m) => (
-            <div key={m.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm">
-              <button type="button" onClick={() => chooseSeed(m)} className="truncate text-left font-medium text-zinc-100 hover:underline">{m.title} ({m.release_year ?? "N/A"})</button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => toggleWatchlist(m)} className="h-7 shrink-0 text-xs text-zinc-400 hover:text-zinc-100">Remove</Button>
-            </div>
-          ))}</div>
+          <DialogHeader>
+            <DialogTitle className="font-serif text-2xl text-zinc-50">Watchlist ({watchlist.length}/20)</DialogTitle>
+            <DialogDescription className="text-xs text-zinc-400">Saved locally in your browser.</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-72 space-y-2 overflow-y-auto">
+            {watchlist.length === 0 ? (
+              <p className="text-sm text-zinc-400">No films saved yet.</p>
+            ) : (
+              watchlist.map((m) => (
+                <div key={m.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm">
+                  <button type="button" onClick={() => chooseSeed(m)} className="truncate text-left font-medium text-zinc-100 hover:underline">
+                    {m.title} ({m.release_year ?? "N/A"})
+                  </button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => toggleWatchlist(m)} className="h-7 shrink-0 text-xs text-zinc-400 hover:text-zinc-100">
+                    Remove
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </main>

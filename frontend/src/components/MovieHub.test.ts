@@ -98,7 +98,11 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
 
     const genreOnlyHtml = renderToStaticMarkup(
       createElement(carouselMod.MovieCarousel as unknown as (p: Record<string, unknown>) => React.ReactElement, {
-        items: [{ id: 101, title: "SciFi Seed", overview: "", genres: ["Science Fiction"], director: "Nolan", release_year: 2010, vote_average: 8.4, vote_count: 1000, weighted_score: 8.0, poster_url: "/p.jpg" }],
+        items: sixRecs.map((m, idx) =>
+          idx === 0
+            ? { ...m, id: 101, title: "SciFi Seed", vote_average: 8.4, hybrid_score: undefined, similarity: undefined, shared_genres: undefined }
+            : m,
+        ),
         activeIndex: 0,
         watchlistIds: new Set([101]),
         onSelectIndex: () => {},
@@ -108,7 +112,42 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     );
     assert.doesNotMatch(genreOnlyHtml, /NaN/);
     assert.match(genreOnlyHtml, /★ 8\.4/);
-    assert.match(genreOnlyHtml, /Remove SciFi Seed from watchlist/i);
+    assert.match(genreOnlyHtml, /<\/button><button[^>]*aria-label="Remove SciFi Seed from watchlist"/i);
+    assert.match(genreOnlyHtml, /data-card-index="4"[\s\S]*?tabindex="-1"[^>]*disabled=""[^>]*aria-label="Save Dunkirk to watchlist"/i);
+
+    const wlMod = (await server.ssrLoadModule("/src/lib/watchlist.ts")) as {
+      WATCHLIST_KEY: string;
+      readWatchlist: (s?: Pick<Storage, "getItem">) => Recommendation[];
+      toggleWatchlistItem: (prev: Recommendation[], movie: Recommendation, s?: Pick<Storage, "setItem">) => Recommendation[];
+    };
+    assert.equal(wlMod.WATCHLIST_KEY, "cinematch_watchlist");
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
+    store.set("cinematch_watchlist", "{broken");
+    assert.deepEqual(wlMod.readWatchlist(storage), []);
+    store.set(
+      "cinematch_watchlist",
+      JSON.stringify([
+        { id: 1, title: "BadGenres", overview: "", director: "", genres: "Drama", vote_average: 7, vote_count: 10, weighted_score: 7, release_year: 2020, poster_url: "/p.jpg" },
+        { id: 2, title: "BadElem", overview: "", director: "", genres: ["Action", 42], vote_average: 7, vote_count: 10, weighted_score: 7, release_year: 2020, poster_url: "/p.jpg" },
+        { ...sixRecs[0], id: Number.NaN },
+        { ...sixRecs[0], id: "not-a-num" },
+        sixRecs[0],
+        { ...sixRecs[0], title: "DuplicateID" },
+        sixRecs[1],
+      ]),
+    );
+    assert.deepEqual(wlMod.readWatchlist(storage).map((m) => m.title), ["The Prestige", "Interstellar"]);
+
+    let list: Recommendation[] = [];
+    for (let id = 1; id <= 25; id++) {
+      list = wlMod.toggleWatchlistItem(list, { ...sixRecs[0], id, title: `Film ${id}` }, storage);
+    }
+    assert.equal(list.length, 20);
+    assert.equal(list[0].id, 25);
+    assert.equal("hybrid_score" in JSON.parse(store.get("cinematch_watchlist")!)[0], false);
+    list = wlMod.toggleWatchlistItem(list, list[0], storage);
+    assert.equal(list.length, 19);
 
     const hubMod = (await server.ssrLoadModule("/src/components/MovieHub.tsx")) as {
       MovieHub: (props: { initialMovies?: Recommendation[] }) => React.ReactElement;
@@ -137,7 +176,7 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     assert.ok(carouselSrc.includes("[activeIndex, items]"), "MovieCarousel effect must watch [activeIndex, items]");
 
     const hubSrc = readFileSync(resolve(frontendRoot, "src/components/MovieHub.tsx"), "utf-8");
-    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "cinematch_watchlist", "slice(0, 20)"]) {
+    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "genreKey", "readWatchlist", "toggleWatchlistItem", "DialogDescription"]) {
       assert.ok(hubSrc.includes(sym), `MovieHub missing ${sym}`);
     }
   } finally {
