@@ -49,7 +49,8 @@ async function requestJson<T>(
     try {
       const body = (await res.json()) as { detail?: unknown };
       detail = formatDetail(body?.detail) ?? detail;
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") throw err;
       // Preserve HTTP status fallback when error body is not JSON.
     }
     throw new Error(`API ${res.status}: ${detail}`);

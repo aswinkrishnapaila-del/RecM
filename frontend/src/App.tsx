@@ -1,19 +1,32 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EntryPortal } from "@/components/EntryPortal";
+import { MovieHub } from "@/components/MovieHub";
+import { fetchMovies, type Movie } from "@/lib/api";
 
 function App() {
   const [entered, setEntered] = useState(false);
+  const [featured, setFeatured] = useState<Movie[]>([]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchMovies("", ctrl.signal)
+      .then(setFeatured)
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      });
+    return () => ctrl.abort();
+  }, []);
 
   if (!entered) {
-    return <EntryPortal onEnter={() => setEntered(true)} />;
+    const stills = featured.slice(0, 4).map((m) => ({
+      title: m.title.toUpperCase(),
+      year: m.release_year,
+      posterUrl: m.poster_url,
+    }));
+    return <EntryPortal onEnter={() => setEntered(true)} stills={stills.length ? stills : undefined} />;
   }
 
-  return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-[#0a0a0c] px-6 text-zinc-100">
-      <p className="font-mono text-xs tracking-[0.24em] text-zinc-400 uppercase">CINEMATCH STUDIO</p>
-      <h1 className="mt-3 font-serif text-4xl">Movie Recommender Ready</h1>
-    </main>
-  );
+  return <MovieHub initialMovies={featured} />;
 }
 
 export default App;

@@ -109,6 +109,24 @@ test("fetchRecommendations sends top_n/encoded title and formats 404 & 422 array
   }
 });
 
+test("requestJson rethrows AbortError instead of swallowing cancellation during error body read", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () => ({
+    ok: false,
+    status: 500,
+    statusText: "Internal Server Error",
+    json: async () => {
+      throw new DOMException("Aborted", "AbortError");
+    },
+  })) as unknown as typeof fetch;
+
+  try {
+    await assert.rejects(() => fetchMovies("inception"), (err: unknown) => err instanceof DOMException && err.name === "AbortError");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test("index.html includes editorial Google Fonts and ui contains only 5 shadcn components", () => {
   const root = resolve(import.meta.dirname, "../..");
   const html = readFileSync(resolve(root, "index.html"), "utf-8");
