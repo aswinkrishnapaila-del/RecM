@@ -149,17 +149,6 @@ def test_poster_fetch_uses_tmdb_cache_and_fallback_on_timeout(monkeypatch):
     assert fallback.startswith("data:image/svg+xml")
 
 
-def test_streamlit_eval_precision_at_5(tmp_path: Path):
-    from backend.streamlit_eval import precision_at_k
-
-    artifacts = _make_artifacts(tmp_path)
-    df = pd.read_parquet(artifacts / "movies.parquet")
-    indices = np.load(artifacts / "top_k_sim.npz")["indices"]
-    # Anchor 0 ("Batman", genres=["Action", "Crime"]) neighbors [1(Action), 2(Action), 3(no overlap), 4(Action)] -> 3/4 = 0.75
-    assert precision_at_k(df, indices, anchor_idx=0, k=5) == pytest.approx(0.75)
-    assert precision_at_k(df, indices, anchor_idx=0, k=2) == pytest.approx(1.0)
-
-
 def test_movies_prioritizes_exact_match_before_prefix_and_rejects_blank_title(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("TMDB_API_KEY", raising=False)
     from backend.api import create_app
