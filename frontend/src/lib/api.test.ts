@@ -3,7 +3,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
-import { fetchMovies, fetchRecommendations, type Movie, type RecommendResponse } from "./api.ts";
+import {
+  fetchMovies,
+  fetchRecommendations,
+  resolveApiBase,
+  type Movie,
+  type RecommendResponse,
+} from "./api.ts";
 
 const sampleMovie: Movie = {
   id: 27205,
@@ -18,11 +24,22 @@ const sampleMovie: Movie = {
   poster_url: "https://image.tmdb.org/t/p/w500/poster.jpg",
 };
 
-test("fetchMovies unwraps movies list and encodes query", async () => {
+test("resolveApiBase handles default, blank, custom URL, and trailing slashes", () => {
+  assert.equal(resolveApiBase(undefined), "http://localhost:8000");
+  assert.equal(resolveApiBase(""), "http://localhost:8000");
+  assert.equal(resolveApiBase("   "), "http://localhost:8000");
+  assert.equal(resolveApiBase("http://127.0.0.1:9000///"), "http://127.0.0.1:9000");
+});
+
+test("fetchMovies unwraps movies, encodes special chars, and surfaces non-JSON errors", async () => {
   const calls: string[] = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    calls.push(String(input));
+    const url = String(input);
+    calls.push(url);
+    if (url.includes("broken")) {
+      return new Response("Bad Gateway", { status: 502, statusText: "" });
+    }
     return new Response(JSON.stringify({ movies: [sampleMovie] }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -35,14 +52,16 @@ test("fetchMovies unwraps movies list and encodes query", async () => {
     assert.equal(emptyRes[0].title, "Inception");
     assert.equal(calls[0], "http://localhost:8000/movies?q=");
 
-    await fetchMovies("dark & knight?");
-    assert.equal(calls[1], "http://localhost:8000/movies?q=dark+%26+knight%3F");
+    await fetchMovies("c++ 100% & ?");
+    assert.equal(calls[1], "http://localhost:8000/movies?q=c%2B%2B+100%25+%26+%3F");
+
+    await assert.rejects(() => fetchMovies("broken"), /API 502: Request failed/);
   } finally {
     globalThis.fetch = origFetch;
   }
 });
 
-test("fetchRecommendations requests /recommend and throws on HTTP error", async () => {
+test("fetchRecommendations sends top_n/encoded title and formats 404 & 422 array errors", async () => {
   const calls: string[] = [];
   const origFetch = globalThis.fetch;
   const payload: RecommendResponse = {
@@ -65,16 +84,26 @@ test("fetchRecommendations requests /recommend and throws on HTTP error", async 
     if (url.includes("Unknown")) {
       return new Response(JSON.stringify({ detail: "Movie 'Unknown' not found" }), { status: 404 });
     }
+    if (url.includes("title=&")) {
+      return new Response(
+        JSON.stringify({ detail: [{ msg: "String should have at least 1 character" }] }),
+        { status: 422 },
+      );
+    }
     return new Response(JSON.stringify(payload), { status: 200 });
   }) as typeof fetch;
 
   try {
-    const res = await fetchRecommendations("Inception", 0.25);
+    const res = await fetchRecommendations("M*A*S*H + 100% & ?", 0.25, 8);
     assert.equal(res.selected.id, 27205);
     assert.equal(res.recommendations[0].shared_genres[0], "Action");
-    assert.equal(calls[0], "http://localhost:8000/recommend?title=Inception&quality_weight=0.25");
+    assert.equal(
+      calls[0],
+      "http://localhost:8000/recommend?title=M*A*S*H+%2B+100%25+%26+%3F&quality_weight=0.25&top_n=8",
+    );
 
     await assert.rejects(() => fetchRecommendations("Unknown", 0.3), /404.*not found/i);
+    await assert.rejects(() => fetchRecommendations("", 0.3), /API 422: String should have at least 1 character/);
   } finally {
     globalThis.fetch = origFetch;
   }
