@@ -121,3 +121,67 @@ def test_duplicate_anchor_vote_tiebreak_and_constant_weighted_score(tmp_path: Pa
     assert res["anchors"]["Inception"][0]["title"] == "Followup"
     assert res["anchors"]["Inception"][0]["hybrid_score"] == pytest.approx(0.75 * 0.5)
     assert res["metrics"]["recall_at_5"] == pytest.approx(1.0)
+
+
+def test_nan_weighted_score_and_review_focus_edge_cases(tmp_path: Path):
+    from backend.evaluate import evaluate
+
+    # 1) NaN in weighted_score must not collapse finite normalization to 0.0
+    rows = [
+        {"id": 1, "title": "Inception", "director": "D0", "genres_list": ["Action"], "weighted_score": 6.0, "vote_count": 10},
+        {"id": 2, "title": "NanFilm", "director": "D1", "genres_list": ["Comedy"], "weighted_score": float("nan"), "vote_count": 10},
+        {"id": 3, "title": "TopFilm", "director": "D2", "genres_list": ["Drama"], "weighted_score": 9.0, "vote_count": 10},
+        {"id": 4, "title": "EmptyA", "director": "", "genres_list": [], "weighted_score": 6.0, "vote_count": 10},
+        {"id": 5, "title": "EmptyB", "director": "", "genres_list": [], "weighted_score": 6.0, "vote_count": 10},
+        {"id": 6, "title": "ActionHit1", "director": "D3", "genres_list": ["Action"], "weighted_score": 6.0, "vote_count": 10},
+        {"id": 7, "title": "ActionHit2", "director": "D4", "genres_list": ["Action"], "weighted_score": 6.0, "vote_count": 10},
+        {"id": 8, "title": "ActionHit3", "director": "D5", "genres_list": ["Action"], "weighted_score": 6.0, "vote_count": 10},
+        {"id": 9, "title": "ActionHit4", "director": "D6", "genres_list": ["Action"], "weighted_score": 6.0, "vote_count": 10},
+        {"id": 10, "title": "ActionHit5", "director": "D7", "genres_list": ["Action"], "weighted_score": 6.0, "vote_count": 10},
+    ]
+    # Note: index 0 appears in its own neighbor row -> _rerank must exclude self
+    nbrs = np.tile(np.array([0, 2, 1, 3, 4, 5]), (10, 1))
+    nbrs[3] = [3, 0, 1, 2, 4, 5]
+    sims = np.tile(np.array([0.99, 0.50, 0.80, 0.30, 0.20, 0.10]), (10, 1))
+    art = _write_artifacts(tmp_path / "nan_case", rows, nbrs, sims)
+
+    nan_res = evaluate(art, sample_size=10, quality_weight=0.5, query_indices=[0])
+    # TopFilm (ws=9.0 -> q_norm=1.0): 0.5*0.50 + 0.5*1.0 = 0.75 vs NanFilm (q_norm=0.0): 0.5*0.80 = 0.40
+    assert nan_res["anchors"]["Inception"][0]["title"] == "TopFilm"
+    assert nan_res["anchors"]["Inception"][0]["hybrid_score"] == pytest.approx(0.75)
+    assert nan_res["metrics"]["precision_at_5"] == pytest.approx(0.2)  # 1 hit (ActionHit1) / 5
+    assert nan_res["metrics"]["recall_at_5"] == pytest.approx(0.2)  # total_rel=5 -> min(5,5)=5 -> 1/5
+    assert nan_res["metrics"]["intra_list_diversity"] == pytest.approx(1.0)  # disjoint + empty pairs => 0 overlap
+
+    # Non-default quality_weight=0.0 restores raw similarity order (NanFilm=0.80 beats TopFilm=0.50)
+    qw0_res = evaluate(art, quality_weight=0.0, query_indices=[0])
+    assert qw0_res["anchors"]["Inception"][0]["title"] == "NanFilm"
+    assert qw0_res["metrics"]["catalog_coverage"] == pytest.approx(0.5)
+
+    # Zero-relevant query (EmptyA has empty director and genres) -> Precision=0, Recall=0, NDCG=0
+    zero_res = evaluate(art, quality_weight=0.5, query_indices=[3])
+    assert zero_res["metrics"]["recall_at_5"] == pytest.approx(0.0)
+    assert zero_res["metrics"]["ndcg_at_5"] == pytest.approx(0.0)
+
+    # 2) Duplicate equal-vote_count mixed-case anchor tie-break + sampled subset determinism
+    tie_rows = [
+        {"id": 1, "title": "inception", "director": "FirstDir", "genres_list": ["Drama"], "weighted_score": 8.0, "vote_count": 500},
+        {"id": 2, "title": "INCEPTION", "director": "SecondDir", "genres_list": ["Drama"], "weighted_score": 8.0, "vote_count": 500},
+        {"id": 3, "title": "CandA", "director": "FirstDir", "genres_list": [], "weighted_score": 8.0, "vote_count": 100},
+        {"id": 4, "title": "CandB", "director": "SecondDir", "genres_list": [], "weighted_score": 8.0, "vote_count": 100},
+    ]
+    tie_nbrs = np.array([[2, 3, 1], [3, 2, 0], [0, 1, 3], [1, 0, 2]])
+    tie_sims = np.full((4, 3), 0.5)
+    art_tie = _write_artifacts(tmp_path / "tie", tie_rows, tie_nbrs, tie_sims)
+    sub_a = evaluate(art_tie, sample_size=2, random_state=42, top_k=3)
+    sub_b = evaluate(art_tie, sample_size=2, random_state=42, top_k=3)
+    quality_keys = ("precision_at_5", "recall_at_5", "ndcg_at_5", "catalog_coverage", "intra_list_diversity")
+    assert {k: sub_a["metrics"][k] for k in quality_keys} == {k: sub_b["metrics"][k] for k in quality_keys}
+    # Equal vote_count tie picks row 0 ("FirstDir"); verify TopFilm NaN check cleanly handles constant scores & anchors
+    assert sub_a["anchors"]["Inception"][0]["title"] == "CandA"
+
+    # 3) Empty and 1-row catalogs do not fail
+    empty_art = _write_artifacts(tmp_path / "empty", [], np.empty((0, 0)), np.empty((0, 0)))
+    assert evaluate(empty_art)["metrics"]["precision_at_5"] == 0.0
+    one_art = _write_artifacts(tmp_path / "one", [rows[0]], np.array([[0]]), np.array([[1.0]]))
+    assert evaluate(one_art)["metrics"]["precision_at_5"] == 0.0

@@ -9,6 +9,7 @@ import pandas as pd
 
 ARTIFACTS = Path(__file__).resolve().parent / "artifacts"
 ANCHORS = ("Inception", "The Dark Knight", "Toy Story", "Interstellar", "Avatar")
+METRICS = ("precision_at_5", "recall_at_5", "ndcg_at_5", "catalog_coverage", "intra_list_diversity", "avg_query_latency_ms")
 
 
 def is_relevant(q_dir: str, q_genres: frozenset[str], c_dir: str, c_genres: frozenset[str]) -> bool:
@@ -27,10 +28,13 @@ def _rerank(idx: int, indices: np.ndarray, scores: np.ndarray, q_norm: np.ndarra
 def evaluate(artifacts_dir: Path = ARTIFACTS, quality_weight: float = 0.25, sample_size: int = 200, random_state: int = 42, top_k: int = 5, query_indices: list[int] | None = None) -> dict:
     """Evaluate top-k hybrid recommendations across sampled queries and anchor titles."""
     df = pd.read_parquet(artifacts_dir / "movies.parquet").reset_index(drop=True)
+    if df.empty:
+        return {"metrics": dict.fromkeys(METRICS, 0.0), "anchors": {}}
     with np.load(artifacts_dir / "top_k_sim.npz") as sim:
         indices, scores = sim["indices"], sim["scores"]
     ws = df["weighted_score"].astype(float).to_numpy()
-    q_norm = (ws - ws.min()) / span if (span := float(ws.max() - ws.min()) if len(ws) else 0.0) > 0 else np.zeros(len(df), dtype=float)
+    lo, hi = (float(fin.min()), float(fin.max())) if len(fin := ws[np.isfinite(ws)]) else (0.0, 0.0)
+    q_norm = np.where(np.isfinite(ws) & (hi > lo), (ws - lo) / (hi - lo if hi > lo else 1.0), 0.0)
     dirs, titles, ids = df["director"].fillna("").astype(str).tolist(), df["title"].fillna("").astype(str).tolist(), [int(x) for x in df["id"]]
     genres = [frozenset(str(g) for g in val) if isinstance(val, (list, tuple, np.ndarray)) else frozenset() for val in df["genres_list"]]
     q_idxs = list(query_indices) if query_indices is not None else [int(i) for i in df.sample(n=min(sample_size, len(df)), random_state=random_state).index]
@@ -51,8 +55,7 @@ def evaluate(artifacts_dir: Path = ARTIFACTS, quality_weight: float = 0.25, samp
     means = np.mean(stats, axis=0) if stats else np.zeros(5)
     exact = {k: int(i) for i in np.argsort(-df["vote_count"].fillna(0).to_numpy(), kind="stable")[::-1] if (k := titles[int(i)].strip().casefold())}
     anchors = {name: [{"id": ids[int(j)], "title": titles[int(j)], "director": dirs[int(j)], "similarity": round(float(s), 4), "hybrid_score": round(float(h), 4)} for j, s, h in zip(*_rerank(ai, indices, scores, q_norm, quality_weight, top_k))] for name in ANCHORS if (ai := exact.get(name.casefold())) is not None}
-    raw = {"precision_at_5": means[0], "recall_at_5": means[1], "ndcg_at_5": means[2], "catalog_coverage": len(covered) / len(df) if len(df) else 0.0, "intra_list_diversity": means[3], "avg_query_latency_ms": means[4]}
-    return {"metrics": {k: round(float(v), 6) for k, v in raw.items()}, "anchors": anchors}
+    return {"metrics": {k: round(float(v), 6) for k, v in zip(METRICS, (means[0], means[1], means[2], len(covered) / len(df), means[3], means[4]))}, "anchors": anchors}
 
 
 def run_cli(artifacts_dir: Path = ARTIFACTS) -> dict:

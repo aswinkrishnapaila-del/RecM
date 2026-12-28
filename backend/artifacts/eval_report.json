@@ -5,7 +5,7 @@
     "ndcg_at_5": 0.785033,
     "catalog_coverage": 0.17385,
     "intra_list_diversity": 0.578837,
-    "avg_query_latency_ms": 0.073725
+    "avg_query_latency_ms": 0.084037
   },
   "anchors": {
     "Inception": [
