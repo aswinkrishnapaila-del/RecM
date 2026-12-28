@@ -28,16 +28,18 @@ Measured from [`backend/artifacts/eval_report.json`](backend/artifacts/eval_repo
 
 ## Local Setup (3 Commands)
 
+Run each command in a **separate terminal from the repository root**:
+
 ```bash
 pip install -r backend/requirements.txt && uvicorn backend.api:app --reload
 cd frontend && npm install && npm run dev
 streamlit run backend/streamlit_eval.py
 ```
 
-Verify test suites:
+Verify test suites (from repo root; install dev test packages matching `pyproject.toml`):
 
 ```bash
-pytest -v && pytest backend/test_api.py -v
+pip install "pytest>=9.0" "httpx>=0.28" && pytest -v && pytest backend/test_api.py -v
 cd frontend && npm test && npm run lint && npm run build
 ```
 
