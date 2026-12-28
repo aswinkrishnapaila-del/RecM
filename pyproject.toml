@@ -1,17 +1,22 @@
 [project]
 name = "recm"
 version = "0.1.0"
-description = "Content-based movie recommendation model builder on TMDB 5000 metadata"
+description = "Content-based movie recommendation model builder, API, and evaluation dashboard"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.128",
     "numpy>=2.3,<3",
     "pandas>=3.0,<4",
     "pyarrow>=20.0",
+    "requests>=2.33",
     "scikit-learn>=1.8,<2",
+    "streamlit>=1.50",
+    "uvicorn>=0.40",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28",
     "kagglehub>=1.0",
     "pytest>=9.0",
 ]
