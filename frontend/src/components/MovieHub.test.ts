@@ -96,6 +96,20 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     assert.match(loadingHtml, /Loading recommendations/i);
     assert.doesNotMatch(loadingHtml, /No recommendations loaded/i);
 
+    const genreOnlyHtml = renderToStaticMarkup(
+      createElement(carouselMod.MovieCarousel as unknown as (p: Record<string, unknown>) => React.ReactElement, {
+        items: [{ id: 101, title: "SciFi Seed", overview: "", genres: ["Science Fiction"], director: "Nolan", release_year: 2010, vote_average: 8.4, vote_count: 1000, weighted_score: 8.0, poster_url: "/p.jpg" }],
+        activeIndex: 0,
+        watchlistIds: new Set([101]),
+        onSelectIndex: () => {},
+        onInspect: () => {},
+        onToggleWatchlist: () => {},
+      }),
+    );
+    assert.doesNotMatch(genreOnlyHtml, /NaN/);
+    assert.match(genreOnlyHtml, /★ 8\.4/);
+    assert.match(genreOnlyHtml, /Remove SciFi Seed from watchlist/i);
+
     const hubMod = (await server.ssrLoadModule("/src/components/MovieHub.tsx")) as {
       MovieHub: (props: { initialMovies?: Recommendation[] }) => React.ReactElement;
     };
@@ -104,6 +118,10 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     assert.match(hubHtml, /quality weight/i);
     assert.match(hubHtml, /0\.25/);
     assert.match(hubHtml, /Loading recommendations/i);
+    assert.match(hubHtml, /Watchlist \(0\)/);
+    for (const g of ["Sci-Fi", "Thriller", "Animation", "Drama", "Action", "Crime"]) {
+      assert.match(hubHtml, new RegExp(g));
+    }
 
     const appMod = (await server.ssrLoadModule("/src/App.tsx")) as {
       default: () => React.ReactElement;
@@ -113,13 +131,13 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     assert.match(appHtml, /Enter Studio/);
 
     const carouselSrc = readFileSync(resolve(frontendRoot, "src/components/MovieCarousel.tsx"), "utf-8");
-    for (const sym of ["createScope", "animate", "scope.revert()", "useLayoutEffect", "utils.set", "ArrowLeft", "ArrowRight", "e.currentTarget.focus"]) {
+    for (const sym of ["createScope", "animate", "scope.revert()", "useLayoutEffect", "utils.set", "ArrowLeft", "ArrowRight", "e.currentTarget.focus", "onToggleWatchlist"]) {
       assert.ok(carouselSrc.includes(sym), `MovieCarousel missing ${sym}`);
     }
     assert.ok(carouselSrc.includes("[activeIndex, items]"), "MovieCarousel effect must watch [activeIndex, items]");
 
     const hubSrc = readFileSync(resolve(frontendRoot, "src/components/MovieHub.tsx"), "utf-8");
-    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle"]) {
+    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "cinematch_watchlist", "slice(0, 20)"]) {
       assert.ok(hubSrc.includes(sym), `MovieHub missing ${sym}`);
     }
   } finally {

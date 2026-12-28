@@ -17,6 +17,8 @@ export interface Recommendation extends Movie {
   shared_genres: string[];
 }
 
+export type CarouselMovie = Movie & Partial<Recommendation>;
+
 export interface RecommendResponse {
   selected: Movie;
   recommendations: Recommendation[];
@@ -58,8 +60,10 @@ async function requestJson<T>(
   return (await res.json()) as T;
 }
 
-export async function fetchMovies(q = "", signal?: AbortSignal): Promise<Movie[]> {
-  const data = await requestJson<{ movies: Movie[] }>("/movies", { q }, signal);
+export async function fetchMovies(q = "", signal?: AbortSignal, genre = ""): Promise<Movie[]> {
+  const params: Record<string, string> = { q };
+  if (genre) params.genre = genre;
+  const data = await requestJson<{ movies: Movie[] }>("/movies", params, signal);
   return data.movies;
 }
 

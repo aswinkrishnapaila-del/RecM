@@ -1,5 +1,5 @@
 import { animate, createScope, stagger } from "animejs";
-import { Film, Search, Sparkles, Star } from "lucide-react";
+import { Bookmark, Film, Search, Sparkles, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MovieCarousel } from "@/components/MovieCarousel";
 import { Badge } from "@/components/ui/badge";
@@ -7,7 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
-import { fetchMovies, fetchRecommendations, type Movie, type Recommendation } from "@/lib/api";
+import { fetchMovies, fetchRecommendations, type CarouselMovie, type Movie, type Recommendation } from "@/lib/api";
+
+const GENRES = ["Sci-Fi", "Thriller", "Animation", "Drama", "Action", "Crime"] as const;
+const WL_KEY = "cinematch_watchlist";
+const readWatchlist = (): Movie[] => { try { const r = typeof window !== "undefined" ? JSON.parse(localStorage.getItem(WL_KEY) ?? "[]") : []; return Array.isArray(r) ? r.filter((m): m is Movie => Boolean(m && typeof m.id === "number" && typeof m.title === "string")).slice(0, 20) : []; } catch { return []; } };
 
 export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const hubRef = useRef<HTMLElement>(null);
@@ -22,10 +26,14 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const [selected, setSelected] = useState<Movie | null>(() => initialMovies[0] ?? null);
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [detailMovie, setDetailMovie] = useState<Recommendation | null>(null);
+  const [detailMovie, setDetailMovie] = useState<CarouselMovie | null>(null);
   const [loadedKey, setLoadedKey] = useState("");
   const [errorState, setErrorState] = useState<{ key: string; message: string } | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [activeGenre, setActiveGenre] = useState<string | null>(null);
+  const [genreFeed, setGenreFeed] = useState<{ genre: string; items: Movie[]; error: string | null }>({ genre: "", items: [], error: null });
+  const [watchlist, setWatchlist] = useState<Movie[]>(readWatchlist);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
 
   const seedTitle = customSeed ?? initialSeed;
   const emptyCatalog = initialMovies.length > 0 ? initialMovies : catalogFallback;
@@ -34,8 +42,10 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const searchError = trimmedQuery && remoteSearch.query === trimmedQuery ? remoteSearch.error : null;
   const searchSettled = !trimmedQuery || remoteSearch.query === trimmedQuery;
   const reqKey = `${seedTitle}::${qualityWeight}::${retryTick}`;
-  const error = errorState?.key === reqKey ? errorState.message : null;
-  const loading = loadedKey !== reqKey && error === null;
+  const carouselItems: CarouselMovie[] = activeGenre ? (genreFeed.genre === activeGenre ? genreFeed.items : []) : recommendations;
+  const error = activeGenre ? (genreFeed.genre === activeGenre ? genreFeed.error : null) : (errorState?.key === reqKey ? errorState.message : null);
+  const loading = activeGenre ? (genreFeed.genre !== activeGenre && error === null) : (loadedKey !== reqKey && error === null);
+  const watchlistIds = new Set(watchlist.map((m) => m.id));
 
   useEffect(() => {
     if (!hubRef.current || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -75,6 +85,16 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   }, [trimmedQuery]);
 
   useEffect(() => {
+    if (!activeGenre) return;
+    const ctrl = new AbortController();
+    fetchMovies("", ctrl.signal, activeGenre)
+      .then((items) => { if (!ctrl.signal.aborted) { setGenreFeed({ genre: activeGenre, items, error: null }); setActiveIndex(0); } })
+      .catch((err) => { if (!ctrl.signal.aborted && !(err instanceof DOMException && err.name === "AbortError")) setGenreFeed({ genre: activeGenre, items: [], error: err instanceof Error ? err.message : "Genre lookup failed" }); });
+    return () => ctrl.abort();
+  }, [activeGenre, retryTick]);
+
+  useEffect(() => {
+    if (activeGenre) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       fetchRecommendations(seedTitle, qualityWeight, 10, ctrl.signal)
@@ -92,7 +112,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
         });
     }, 120);
     return () => { clearTimeout(timer); ctrl.abort(); };
-  }, [seedTitle, qualityWeight, reqKey]);
+  }, [seedTitle, qualityWeight, reqKey, activeGenre]);
 
   const chooseSeed = (movie: Movie) => {
     if (movie.title !== seedTitle) {
@@ -101,19 +121,27 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
     } else if (error !== null) {
       setRetryTick((t) => t + 1);
     }
+    setActiveGenre(null);
     setSelected(movie);
     setActiveIndex(0);
     setDropdownOpen(false);
     setDetailMovie(null);
+    setWatchlistOpen(false);
   };
 
-  const activeRec = recommendations[activeIndex] ?? null;
+  const toggleWatchlist = (movie: Movie) => setWatchlist((prev) => {
+    const next = prev.some((m) => m.id === movie.id) ? prev.filter((m) => m.id !== movie.id) : [movie, ...prev].slice(0, 20);
+    try { localStorage.setItem(WL_KEY, JSON.stringify(next)); } catch {}
+    return next;
+  });
+
+  const activeRec = carouselItems[activeIndex] ?? null;
 
   return (
     <main ref={hubRef} className="min-h-screen bg-[#0a0a0c] px-6 py-8 text-zinc-100 md:px-12">
       <div className="mx-auto max-w-6xl space-y-8">
-        <header className="hub-enter flex flex-col gap-4 border-b border-white/10 pb-6 md:flex-row md:items-center md:justify-between">
-          <div>
+        <header className="hub-enter flex flex-wrap items-center gap-3 border-b border-white/10 pb-6">
+          <div className="mr-auto">
             <p className="font-mono text-[11px] tracking-[0.22em] text-zinc-400 uppercase">CINEMATCH · STUDIO WORKSPACE</p>
             <h1 className="mt-1 font-serif text-3xl tracking-tight text-zinc-50 md:text-4xl">Hybrid Resonance Deck</h1>
           </div>
@@ -149,7 +177,17 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
               </div>
             )}
           </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => setWatchlistOpen(true)} className="h-9 shrink-0 gap-1.5 border-white/15 bg-white/[0.04] text-zinc-100 hover:bg-white/10">
+            <Bookmark className="size-3.5" /> Watchlist ({watchlist.length})
+          </Button>
         </header>
+
+        <div className="hub-enter flex flex-wrap items-center gap-2">
+          <span className="font-mono text-[10px] tracking-[0.18em] text-zinc-500 uppercase">Explore Genre</span>
+          {GENRES.map((g) => (
+            <Button key={g} type="button" size="sm" variant={activeGenre === g ? "default" : "outline"} aria-pressed={activeGenre === g} onClick={() => { setActiveGenre((p) => (p === g ? null : g)); setActiveIndex(0); }} className={`h-7 rounded-full px-3 text-xs ${activeGenre === g ? "bg-zinc-100 text-zinc-950" : "border-white/15 bg-transparent text-zinc-300 hover:bg-white/10"}`}>{g}</Button>
+          ))}
+        </div>
 
         <section className="hub-enter grid gap-6 rounded-2xl border border-white/10 bg-white/[0.02] p-5 md:grid-cols-[1fr_280px] md:items-center">
           <div className="space-y-2">
@@ -178,13 +216,13 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
         )}
 
         <section className="hub-enter space-y-5">
-          <MovieCarousel items={recommendations} activeIndex={activeIndex} loading={loading} onSelectIndex={setActiveIndex} onInspect={setDetailMovie} />
+          <MovieCarousel items={carouselItems} activeIndex={activeIndex} loading={loading} watchlistIds={watchlistIds} onSelectIndex={setActiveIndex} onInspect={setDetailMovie} onToggleWatchlist={toggleWatchlist} />
           {activeRec && (
             <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-5 md:flex-row md:items-center">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge className="bg-zinc-100 font-mono text-[10px] text-zinc-950">{Math.round(activeRec.hybrid_score * 100)}% MATCH</Badge>
-                  {activeRec.shared_genres.map((g) => <Badge key={g} variant="secondary" className="bg-white/10 text-zinc-200">{g}</Badge>)}
+                  <Badge className="bg-zinc-100 font-mono text-[10px] text-zinc-950">{typeof activeRec.hybrid_score === "number" ? `${Math.round(activeRec.hybrid_score * 100)}% MATCH` : `★ ${activeRec.vote_average.toFixed(1)}`}</Badge>
+                  {(activeRec.shared_genres ?? activeRec.genres).map((g) => <Badge key={g} variant="secondary" className="bg-white/10 text-zinc-200">{g}</Badge>)}
                   {loading && <span className="font-mono text-[10px] text-zinc-500 uppercase">Updating…</span>}
                 </div>
                 <p className="max-w-3xl text-sm leading-relaxed text-zinc-300">{activeRec.overview || "No synopsis available."}</p>
@@ -210,17 +248,32 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
                 </DialogDescription>
               </DialogHeader>
               <div className="flex flex-wrap gap-1.5">
-                {detailMovie.shared_genres.map((g) => <Badge key={g} className="bg-white/15 text-zinc-100">{g}</Badge>)}
-                <Badge variant="outline" className="border-white/20 font-mono text-zinc-300">{Math.round(detailMovie.hybrid_score * 100)}% MATCH</Badge>
+                {(detailMovie.shared_genres ?? detailMovie.genres).map((g) => <Badge key={g} className="bg-white/15 text-zinc-100">{g}</Badge>)}
+                {typeof detailMovie.hybrid_score === "number" && <Badge variant="outline" className="border-white/20 font-mono text-zinc-300">{Math.round(detailMovie.hybrid_score * 100)}% MATCH</Badge>}
               </div>
               <p className="text-sm leading-relaxed text-zinc-300">{detailMovie.overview || "No synopsis available."}</p>
-              <DialogFooter className="border-white/10 bg-zinc-900/60">
+              <DialogFooter className="gap-2 border-white/10 bg-zinc-900/60">
+                <Button type="button" variant="outline" onClick={() => toggleWatchlist(detailMovie)} className="rounded-full border-white/20 bg-transparent text-zinc-100 hover:bg-white/10">
+                  {watchlistIds.has(detailMovie.id) ? "Saved to Watchlist" : "Save to Watchlist"}
+                </Button>
                 <Button type="button" onClick={() => chooseSeed(detailMovie)} className="rounded-full bg-zinc-100 text-zinc-950 hover:bg-white">
                   Use as Seed Movie
                 </Button>
               </DialogFooter>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={watchlistOpen} onOpenChange={setWatchlistOpen}>
+        <DialogContent className="border border-white/15 bg-zinc-950 text-zinc-100 sm:max-w-md">
+          <DialogHeader><DialogTitle className="font-serif text-2xl text-zinc-50">Watchlist ({watchlist.length}/20)</DialogTitle></DialogHeader>
+          <div className="max-h-72 space-y-2 overflow-y-auto">{watchlist.length === 0 ? <p className="text-sm text-zinc-400">No films saved yet.</p> : watchlist.map((m) => (
+            <div key={m.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm">
+              <button type="button" onClick={() => chooseSeed(m)} className="truncate text-left font-medium text-zinc-100 hover:underline">{m.title} ({m.release_year ?? "N/A"})</button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => toggleWatchlist(m)} className="h-7 shrink-0 text-xs text-zinc-400 hover:text-zinc-100">Remove</Button>
+            </div>
+          ))}</div>
         </DialogContent>
       </Dialog>
     </main>

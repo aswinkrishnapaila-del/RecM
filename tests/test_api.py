@@ -227,3 +227,30 @@ def test_poster_transient_timeout_not_cached_and_batch_is_concurrent(tmp_path: P
         assert len(res.json()["movies"]) == n
         assert elapsed < 0.9
 
+
+def test_movies_filters_by_genre_with_scifi_alias_and_weighted_score_order(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    from backend.api import create_app
+
+    df = pd.DataFrame({
+        "id": pd.Series([1, 2, 3, 4], dtype="int32"),
+        "title": pd.Series(["Low SciFi", "Top SciFi", "Drama Hit", "Dark SciFi"], dtype="string"),
+        "overview": pd.Series(["a", "b", "c", "d"], dtype="string"),
+        "genres_list": [["Science Fiction"], ["Science Fiction", "Action"], ["Drama"], ["Science Fiction", "Thriller"]],
+        "director": pd.Series(["D1", "D2", "D3", "D4"], dtype="string"),
+        "release_year": pd.Series([2001, 2010, 2015, 2014], dtype="Int16"),
+        "vote_average": pd.Series([6.0, 8.8, 9.0, 8.1], dtype="float32"),
+        "vote_count": pd.Series([9000, 1000, 8000, 2000], dtype="int32"),
+        "weighted_score": pd.Series([6.2, 8.6, 8.9, 7.9], dtype="float32"),
+    })
+    df.to_parquet(tmp_path / "movies.parquet", index=False)
+    indices = np.array([[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]], dtype=np.int16)
+    scores = np.tile(np.array([0.8, 0.5, 0.2], dtype=np.float16), (4, 1))
+    np.savez_compressed(tmp_path / "top_k_sim.npz", indices=indices, scores=scores)
+
+    with TestClient(create_app(tmp_path)) as client:
+        scifi = client.get("/movies", params={"genre": "Sci-Fi"}).json()["movies"]
+        assert [m["title"] for m in scifi] == ["Top SciFi", "Dark SciFi", "Low SciFi"]
+        assert [m["title"] for m in client.get("/movies", params={"genre": "Sci-Fi", "q": "dark"}).json()["movies"]] == ["Dark SciFi"]
+        assert client.get("/movies", params={"genre": "UnknownGenre"}).json()["movies"] == []
+

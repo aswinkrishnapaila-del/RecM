@@ -85,6 +85,8 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
         ws = df["weighted_score"].astype(float).to_numpy()
         span = float(ws.max() - ws.min()) if len(ws) else 0.0
         app.state.df, app.state.titles, app.state.vote_order = df, titles, vote_order
+        app.state.genres_set = [{str(g).strip().casefold() for g in gs} if isinstance(gs, (list, tuple, np.ndarray)) else set() for gs in df["genres_list"]]
+        app.state.rating_order = vote_order[np.argsort(-np.nan_to_num(ws, nan=-np.inf)[vote_order], kind="stable")]
         app.state.popular_idx, app.state.exact_map = vote_order[:12], exact_map
         app.state.quality_norm = (ws - ws.min()) / span if span > 0 else np.zeros(len(df), dtype=float)
         yield
@@ -93,14 +95,17 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
     api.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
 
     @api.get("/movies")
-    def list_movies(q: str = "") -> dict:
-        term = q.strip().casefold()
+    def list_movies(q: str = "", genre: str = "") -> dict:
+        term, g_raw = q.strip().casefold(), genre.strip().casefold()
+        g_term = {"sci-fi": "science fiction"}.get(g_raw, g_raw)
         state = api.state
-        if not term:
+        if not term and not g_term:
             idxs = [int(i) for i in state.popular_idx]
         else:
-            idxs = [int(i) for i in state.vote_order if term in state.titles[int(i)]]
-            idxs.sort(key=lambda i: (state.titles[i] != term, not state.titles[i].startswith(term)))
+            order = state.rating_order if g_term else state.vote_order
+            idxs = [int(i) for i in order if (not term or term in state.titles[int(i)]) and (not g_term or g_term in state.genres_set[int(i)])]
+            if term:
+                idxs.sort(key=lambda i: (state.titles[i] != term, not state.titles[i].startswith(term)))
             idxs = idxs[:15]
         posters = _fetch_posters_batch([int(state.df.iloc[i]["id"]) for i in idxs])
         return {"movies": [_movie_dict(state.df.iloc[i], posters[int(state.df.iloc[i]["id"])]) for i in idxs]}

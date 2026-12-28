@@ -55,6 +55,9 @@ test("fetchMovies unwraps movies, encodes special chars, and surfaces non-JSON e
     await fetchMovies("c++ 100% & ?");
     assert.equal(calls[1], "http://localhost:8000/movies?q=c%2B%2B+100%25+%26+%3F");
 
+    await fetchMovies("", undefined, "Sci-Fi");
+    assert.equal(calls[2], "http://localhost:8000/movies?q=&genre=Sci-Fi");
+
     await assert.rejects(() => fetchMovies("broken"), /API 502: Request failed/);
   } finally {
     globalThis.fetch = origFetch;
