@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -22,27 +23,39 @@ FALLBACK_POSTER = "data:image/svg+xml;utf8," + quote(
 
 @lru_cache(maxsize=512)
 def _fetch_tmdb_poster(movie_id: int, api_key: str) -> str | None:
-    """Fetch TMDB v3 w500 poster URL with a 2.5s timeout; return None on failure."""
-    try:
-        resp = requests.get(f"https://api.themoviedb.org/3/movie/{movie_id}", params={"api_key": api_key}, timeout=2.5)
-        resp.raise_for_status()
-        path = resp.json().get("poster_path")
-        return f"https://image.tmdb.org/t/p/w500{path}" if path else None
-    except (requests.RequestException, ValueError):
+    """Fetch TMDB v3 w500 poster URL with a 2.5s timeout; cache definite results only."""
+    resp = requests.get(f"https://api.themoviedb.org/3/movie/{movie_id}", params={"api_key": api_key}, timeout=2.5)
+    if resp.status_code == 404:
         return None
+    resp.raise_for_status()
+    data = resp.json()
+    path = data.get("poster_path") if isinstance(data, dict) else None
+    return f"https://image.tmdb.org/t/p/w500{path}" if path else None
 
 
 def fetch_poster_url(movie_id: int) -> str:
     """Return cached TMDB HD poster URL or inline SVG fallback when key is missing/request fails."""
     api_key = os.getenv("TMDB_API_KEY", "").strip()
-    return (_fetch_tmdb_poster(int(movie_id), api_key) or FALLBACK_POSTER) if api_key else FALLBACK_POSTER
+    if not api_key:
+        return FALLBACK_POSTER
+    try:
+        return _fetch_tmdb_poster(int(movie_id), api_key) or FALLBACK_POSTER
+    except (requests.RequestException, ValueError):
+        return FALLBACK_POSTER
 
 
-def _movie_dict(row: pd.Series) -> dict:
+def _fetch_posters_batch(movie_ids: list[int]) -> dict[int, str]:
+    unique_ids = list(dict.fromkeys(int(mid) for mid in movie_ids))
+    if not os.getenv("TMDB_API_KEY", "").strip() or len(unique_ids) <= 1:
+        return {mid: fetch_poster_url(mid) for mid in unique_ids}
+    with ThreadPoolExecutor(max_workers=min(8, len(unique_ids))) as pool:
+        return dict(zip(unique_ids, pool.map(fetch_poster_url, unique_ids)))
+
+
+def _movie_dict(row: pd.Series, poster_url: str) -> dict:
     year, genres = row["release_year"], row["genres_list"]
-    movie_id = int(row["id"])
     return {
-        "id": movie_id,
+        "id": int(row["id"]),
         "title": str(row["title"]),
         "overview": "" if pd.isna(row["overview"]) else str(row["overview"]),
         "genres": [str(g) for g in genres] if isinstance(genres, (list, tuple, np.ndarray)) else [],
@@ -51,7 +64,7 @@ def _movie_dict(row: pd.Series) -> dict:
         "vote_average": round(float(row["vote_average"]), 2),
         "vote_count": int(row["vote_count"]),
         "weighted_score": round(float(row["weighted_score"]), 4),
-        "poster_url": fetch_poster_url(movie_id),
+        "poster_url": poster_url,
     }
 
 
@@ -67,7 +80,8 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
         vote_order = np.argsort(-df["vote_count"].fillna(0).to_numpy(), kind="stable")
         exact_map: dict[str, int] = {}
         for i in vote_order:
-            exact_map.setdefault(titles[int(i)], int(i))
+            if titles[int(i)]:
+                exact_map.setdefault(titles[int(i)], int(i))
         ws = df["weighted_score"].astype(float).to_numpy()
         span = float(ws.max() - ws.min()) if len(ws) else 0.0
         app.state.df, app.state.titles, app.state.vote_order = df, titles, vote_order
@@ -86,9 +100,10 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
             idxs = [int(i) for i in state.popular_idx]
         else:
             idxs = [int(i) for i in state.vote_order if term in state.titles[int(i)]]
-            idxs.sort(key=lambda i: not state.titles[i].startswith(term))
+            idxs.sort(key=lambda i: (state.titles[i] != term, not state.titles[i].startswith(term)))
             idxs = idxs[:15]
-        return {"movies": [_movie_dict(state.df.iloc[i]) for i in idxs]}
+        posters = _fetch_posters_batch([int(state.df.iloc[i]["id"]) for i in idxs])
+        return {"movies": [_movie_dict(state.df.iloc[i], posters[int(state.df.iloc[i]["id"])]) for i in idxs]}
 
     @api.get("/recommend")
     def recommend(
@@ -96,19 +111,24 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
         top_n: Annotated[int, Query(ge=1, le=20)] = 10,
         quality_weight: Annotated[float, Query(ge=0.0, le=1.0)] = 0.25,
     ) -> dict:
+        clean_title = title.strip().casefold()
+        if not clean_title:
+            raise HTTPException(status_code=422, detail="title must not be blank")
         state = api.state
-        idx = state.exact_map.get(title.strip().casefold())
+        idx = state.exact_map.get(clean_title)
         if idx is None:
             raise HTTPException(status_code=404, detail=f"Movie '{title}' not found")
         nbrs, sims = state.indices[idx], state.scores[idx].astype(float)
         hybrid = (1.0 - quality_weight) * sims + quality_weight * state.quality_norm[nbrs]
         order = np.argsort(-hybrid, kind="stable")[:top_n]
-        selected = _movie_dict(state.df.iloc[idx])
+        selected_row = state.df.iloc[idx]
+        rec_indices = [int(nbrs[int(pos)]) for pos in order]
+        posters = _fetch_posters_batch([int(selected_row["id"])] + [int(state.df.iloc[j]["id"]) for j in rec_indices])
+        selected = _movie_dict(selected_row, posters[int(selected_row["id"])])
         selected_genres = set(selected["genres"])
         recs = []
-        for pos in order:
-            j = int(nbrs[int(pos)])
-            rec = _movie_dict(state.df.iloc[j])
+        for pos, j in zip(order, rec_indices):
+            rec = _movie_dict(state.df.iloc[j], posters[int(state.df.iloc[j]["id"])])
             rec["similarity"] = round(float(sims[int(pos)]), 4)
             rec["hybrid_score"] = round(float(hybrid[int(pos)]), 4)
             rec["shared_genres"] = [g for g in rec["genres"] if g in selected_genres]

@@ -158,3 +158,83 @@ def test_streamlit_eval_precision_at_5(tmp_path: Path):
     # Anchor 0 ("Batman", genres=["Action", "Crime"]) neighbors [1(Action), 2(Action), 3(no overlap), 4(Action)] -> 3/4 = 0.75
     assert precision_at_k(df, indices, anchor_idx=0, k=5) == pytest.approx(0.75)
     assert precision_at_k(df, indices, anchor_idx=0, k=2) == pytest.approx(1.0)
+
+
+def test_movies_prioritizes_exact_match_before_prefix_and_rejects_blank_title(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    from backend.api import create_app
+
+    df = pd.DataFrame({
+        "id": pd.Series([1, 2, 3, 4], dtype="int32"),
+        "title": pd.Series(["Batman", "Batman Begins", "The Batman", ""], dtype="string"),
+        "overview": pd.Series(["a", "b", "c", "d"], dtype="string"),
+        "genres_list": [["Action"], ["Action"], ["Action"], ["Drama"]],
+        "director": pd.Series(["D1", "D2", "D3", "D4"], dtype="string"),
+        "release_year": pd.Series([1989, 2005, 2022, 2000], dtype="Int16"),
+        "vote_average": pd.Series([7.5, 8.0, 7.9, 5.0], dtype="float32"),
+        "vote_count": pd.Series([100, 9000, 9500, 1], dtype="int32"),
+        "weighted_score": pd.Series([7.0, 7.5, 7.4, 5.0], dtype="float32"),
+    })
+    df.to_parquet(tmp_path / "movies.parquet", index=False)
+    indices = np.array([[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]], dtype=np.int16)
+    scores = np.array([[0.8, 0.5, 0.1], [0.8, 0.5, 0.1], [0.8, 0.5, 0.1], [0.1, 0.1, 0.1]], dtype=np.float16)
+    np.savez_compressed(tmp_path / "top_k_sim.npz", indices=indices, scores=scores)
+
+    with TestClient(create_app(tmp_path)) as client:
+        titles = [m["title"] for m in client.get("/movies", params={"q": "batman"}).json()["movies"]]
+        assert titles == ["Batman", "Batman Begins", "The Batman"]
+        assert client.get("/recommend", params={"title": "   "}).status_code == 422
+
+
+def test_poster_transient_timeout_not_cached_and_batch_is_concurrent(tmp_path: Path, monkeypatch):
+    import time
+    from backend.api import _fetch_tmdb_poster, create_app, fetch_poster_url
+
+    _fetch_tmdb_poster.cache_clear()
+    monkeypatch.setenv("TMDB_API_KEY", "retry-key")
+    ok_resp = Mock()
+    ok_resp.status_code = 200
+    ok_resp.json.return_value = {"poster_path": "/recovered.jpg"}
+    ok_resp.raise_for_status.return_value = None
+    mock_get = Mock(side_effect=[requests.Timeout("slow"), ok_resp])
+    monkeypatch.setattr(requests, "get", mock_get)
+
+    assert fetch_poster_url(999) .startswith("data:image/svg+xml")
+    assert fetch_poster_url(999) == "https://image.tmdb.org/t/p/w500/recovered.jpg"
+    assert mock_get.call_count == 2
+
+    _fetch_tmdb_poster.cache_clear()
+    n = 6
+    df = pd.DataFrame({
+        "id": pd.Series(range(100, 100 + n), dtype="int32"),
+        "title": pd.Series([f"Film {i}" for i in range(n)], dtype="string"),
+        "overview": pd.Series(["x"] * n, dtype="string"),
+        "genres_list": [["Drama"] for _ in range(n)],
+        "director": pd.Series(["Dir"] * n, dtype="string"),
+        "release_year": pd.Series([2020] * n, dtype="Int16"),
+        "vote_average": pd.Series([7.0] * n, dtype="float32"),
+        "vote_count": pd.Series(list(range(10, 10 + n)), dtype="int32"),
+        "weighted_score": pd.Series([7.0] * n, dtype="float32"),
+    })
+    df.to_parquet(tmp_path / "movies.parquet", index=False)
+    indices = np.tile(np.arange(1, n, dtype=np.int16), (n, 1))
+    scores = np.tile(np.linspace(0.9, 0.2, n - 1, dtype=np.float16), (n, 1))
+    np.savez_compressed(tmp_path / "top_k_sim.npz", indices=indices, scores=scores)
+
+    def slow_get(url, params=None, timeout=None):
+        time.sleep(0.25)
+        r = Mock()
+        r.status_code = 200
+        r.json.return_value = {"poster_path": f"/{url.rsplit('/', 1)[-1]}.jpg"}
+        r.raise_for_status.return_value = None
+        return r
+
+    monkeypatch.setattr(requests, "get", slow_get)
+    with TestClient(create_app(tmp_path)) as client:
+        t0 = time.perf_counter()
+        res = client.get("/movies")
+        elapsed = time.perf_counter() - t0
+        assert res.status_code == 200
+        assert len(res.json()["movies"]) == n
+        assert elapsed < 0.9
+
