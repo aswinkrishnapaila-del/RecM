@@ -4,7 +4,7 @@ Content-based and quality-aware movie recommender built on the TMDB 5000 dataset
 
 ## Architecture
 
-- **Offline Ranking Pipeline ([`backend/build_model.py`](backend/build_model.py)):** Merges TMDB movie and credit metadata, extracts stripped multi-word tokens (`director` ×3, `genres` ×2, top 3 `cast` ×2, `keywords` ×2, `overview` ×1), vectorizes with `TfidfVectorizer(max_features=5000, stop_words="english", ngram_range=(1, 2))`, computes cosine similarity via `linear_kernel`, and persists only the top-20 neighbors (`int16` indices, `float16` scores) in `backend/artifacts/top_k_sim.npz` plus compact metadata with Bayesian IMDb-style `weighted_score` in `backend/artifacts/movies.parquet` (`1,506,399` bytes total).
+- **Offline Ranking Pipeline ([`backend/build_model.py`](backend/build_model.py)):** Merges TMDB movie and credit metadata, extracts stripped multi-word tokens (`director` ×3, `genres` ×2, top 3 `cast` ×2, `keywords` ×2, `overview` ×1), vectorizes with `TfidfVectorizer(max_features=5000, stop_words="english", ngram_range=(1, 2))`, computes cosine similarity via `linear_kernel`, and persists only the top-20 neighbors (`int16` indices, `float16` scores) in `backend/artifacts/top_k_sim.npz` plus compact metadata with Bayesian IMDb-style `weighted_score` in `backend/artifacts/movies.parquet` (`1,506,399` bytes total, tracked in Git).
 - **Inference API ([`backend/api.py`](backend/api.py)):** FastAPI service loading artifacts once on startup. Serves `GET /movies` (popular top-12, prefix/exact-ranked search, or `weighted_score`-ranked `?genre=` discovery with `"sci-fi"` → `"science fiction"` aliasing) and `GET /recommend` using hybrid reranking:
 
   $$S_{\text{hybrid}} = (1 - w)\,\text{similarity} + w\,\tilde{q}$$
@@ -45,14 +45,12 @@ cd frontend && npm test && npm run lint && npm run build
 
 ## Deployment (Zero-Cost Split Stack)
 
-- **Backend (Render Free Web Service):** Configured via [`render.yaml`](render.yaml) (`runtime: python`, `plan: free`, `buildCommand: pip install -r backend/requirements.txt`, `startCommand: uvicorn backend.api:app --host 0.0.0.0 --port $PORT`).
-- **Frontend (Cloudflare Pages):** Root directory `frontend`, build command `npm run build`, output directory `dist`.
+- **Backend (Render Free Web Service):** Configured via [`render.yaml`](render.yaml) (`runtime: python`, `plan: free`, `buildCommand: pip install -r backend/requirements.txt`, `startCommand: uvicorn backend.api:app --host 0.0.0.0 --port $PORT`, `healthCheckPath: /movies`). Prebuilt `backend/artifacts/movies.parquet` and `backend/artifacts/top_k_sim.npz` are tracked in Git (`backend/data/*.csv` remains ignored).
+- **Frontend (Cloudflare Pages / Workers Static Assets):** Root directory `frontend`, build command `npm run build`, output directory `dist`.
 
 | Service | Variable | Required | Default / Example |
 |---|---|---|---|
-| Render | `PYTHON_VERSION` | No | `3.14.1` (pinned in `render.yaml`) |
+| Render | `PYTHON_VERSION` | No | `3.11.9` (pinned in `render.yaml`) |
 | Render | `ALLOWED_ORIGINS` | Recommended | `*` (set comma-separated origins, e.g. `https://<project>.pages.dev`) |
 | Render | `TMDB_API_KEY` | No | Unset uses inline SVG fallback poster |
-| Cloudflare Pages | `VITE_API_URL` | Yes | `https://cinematch-api.onrender.com` (see [`frontend/.env.example`](frontend/.env.example)) |
-
-> **Artifact Note:** `.gitignore` currently excludes `backend/data/*.csv`, `backend/artifacts/*.parquet`, and `backend/artifacts/*.npz`. Commit the prebuilt artifacts (`1.44 MB` total) or run `python backend/build_model.py` during the Render build before starting `uvicorn`.
+| Cloudflare | `VITE_API_URL` | Yes | `https://cinematch-api.onrender.com` (see [`frontend/.env.example`](frontend/.env.example)) |
