@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.superpowers/
+backend/data/*.csv
+backend/artifacts/*.npz
+backend/artifacts/*.parquet

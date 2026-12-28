@@ -1,0 +1,21 @@
+[project]
+name = "recm"
+version = "0.1.0"
+description = "Content-based movie recommendation model builder on TMDB 5000 metadata"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.3,<3",
+    "pandas>=3.0,<4",
+    "pyarrow>=20.0",
+    "scikit-learn>=1.8,<2",
+]
+
+[dependency-groups]
+dev = [
+    "kagglehub>=1.0",
+    "pytest>=9.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
