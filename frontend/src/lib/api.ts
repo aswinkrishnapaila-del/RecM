@@ -60,7 +60,7 @@ async function requestJson<T>(
   return (await res.json()) as T;
 }
 
-export async function fetchMovies(q = "", signal?: AbortSignal, genre = ""): Promise<Movie[]> {
+export async function fetchMovies(q = "", genre = "", signal?: AbortSignal): Promise<Movie[]> {
   const params: Record<string, string> = { q };
   if (genre) params.genre = genre;
   const data = await requestJson<{ movies: Movie[] }>("/movies", params, signal);

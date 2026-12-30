@@ -9,7 +9,7 @@ function App() {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    fetchMovies("", ctrl.signal)
+    fetchMovies("", "", ctrl.signal)
       .then((rows) => {
         if (!ctrl.signal.aborted) setFeatured(rows);
       })

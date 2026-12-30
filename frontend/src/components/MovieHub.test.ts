@@ -170,13 +170,13 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     assert.match(appHtml, /Enter Studio/);
 
     const carouselSrc = readFileSync(resolve(frontendRoot, "src/components/MovieCarousel.tsx"), "utf-8");
-    for (const sym of ["createScope", "animate", "scope.revert()", "useLayoutEffect", "utils.set", "ArrowLeft", "ArrowRight", "e.currentTarget.focus", "onToggleWatchlist"]) {
+    for (const sym of ["createScope", "animate", "scope.revert()", "useLayoutEffect", "utils.set", "ArrowLeft", "ArrowRight", "e.currentTarget.focus", "onToggleWatchlist", "e.stopPropagation()"]) {
       assert.ok(carouselSrc.includes(sym), `MovieCarousel missing ${sym}`);
     }
     assert.ok(carouselSrc.includes("[activeIndex, items]"), "MovieCarousel effect must watch [activeIndex, items]");
 
     const hubSrc = readFileSync(resolve(frontendRoot, "src/components/MovieHub.tsx"), "utf-8");
-    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "genreKey", "readWatchlist", "toggleWatchlistItem", "DialogDescription"]) {
+    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "genreKey", "readWatchlist", "toggleWatchlistItem", "DialogDescription", ">Similar<", ">Remove<"]) {
       assert.ok(hubSrc.includes(sym), `MovieHub missing ${sym}`);
     }
   } finally {

@@ -3,7 +3,7 @@ import { Glass } from "@samasante/liquid-glass";
 import { Bookmark, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import type { CarouselMovie } from "@/lib/api";
+import type { CarouselMovie, Movie } from "@/lib/api";
 import { computeCoverflowSlot } from "@/lib/coverflow";
 
 const DECK_OPTICS = { strength: 0.35, depth: 0.6, curvature: 0.45, dispersion: 0.25, bend: 0.4, sheen: 0.6, frost: 3 } as const;
@@ -15,7 +15,7 @@ interface MovieCarouselProps {
   watchlistIds?: Set<number>;
   onSelectIndex: (index: number) => void;
   onInspect: (movie: CarouselMovie) => void;
-  onToggleWatchlist?: (movie: CarouselMovie) => void;
+  onToggleWatchlist?: (movie: Movie) => void;
 }
 
 export function MovieCarousel({ items, activeIndex, loading = false, watchlistIds, onSelectIndex, onInspect, onToggleWatchlist }: MovieCarouselProps) {
@@ -109,7 +109,10 @@ export function MovieCarousel({ items, activeIndex, loading = false, watchlistId
                   tabIndex={isActive && !isHidden ? 0 : -1}
                   disabled={isHidden}
                   aria-label={watchlistIds?.has(movie.id) ? `Remove ${movie.title} from watchlist` : `Save ${movie.title} to watchlist`}
-                  onClick={() => onToggleWatchlist(movie)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleWatchlist(movie);
+                  }}
                   className="absolute top-3 left-3 z-10 flex size-8 items-center justify-center rounded-full border border-white/20 bg-black/55 text-zinc-100 backdrop-blur-sm transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
                 >
                   <Bookmark className={`size-3.5 ${watchlistIds?.has(movie.id) ? "fill-amber-400 text-amber-400" : "text-zinc-200"}`} />

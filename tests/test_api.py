@@ -128,6 +128,7 @@ def test_movies_limits_12_popular_and_15_search_plus_uniform_quality(tmp_path: P
     with TestClient(create_app(tmp_path)) as client:
         assert len(client.get("/movies").json()["movies"]) == 12
         assert len(client.get("/movies", params={"q": "movie"}).json()["movies"]) == 15
+        assert len(client.get("/movies", params={"genre": "Drama"}).json()["movies"]) == 12
         rec = client.get("/recommend", params={"title": "Movie 0", "top_n": 5, "quality_weight": 0.25})
         assert rec.status_code == 200
         assert len(rec.json()["recommendations"]) == 5
@@ -259,6 +260,7 @@ def test_movies_filters_by_genre_with_scifi_alias_and_weighted_score_order(tmp_p
     with TestClient(create_app(tmp_path)) as client:
         scifi = client.get("/movies", params={"genre": "Sci-Fi"}).json()["movies"]
         assert [m["title"] for m in scifi] == ["Top SciFi", "Dark SciFi", "Low SciFi"]
+        assert [m["title"] for m in client.get("/movies", params={"genre": "sci-fi"}).json()["movies"]] == ["Top SciFi", "Dark SciFi", "Low SciFi"]
         assert [m["title"] for m in client.get("/movies", params={"genre": "Sci-Fi", "q": "dark"}).json()["movies"]] == ["Dark SciFi"]
         assert client.get("/movies", params={"genre": "UnknownGenre"}).json()["movies"] == []
 

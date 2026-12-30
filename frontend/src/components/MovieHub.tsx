@@ -67,7 +67,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   useEffect(() => {
     if (!dropdownOpen || initialMovies.length > 0 || catalogFallback.length > 0) return;
     const ctrl = new AbortController();
-    fetchMovies("", ctrl.signal).then((rows) => { if (!ctrl.signal.aborted) setCatalogFallback(rows); }).catch(() => {});
+    fetchMovies("", "", ctrl.signal).then((rows) => { if (!ctrl.signal.aborted) setCatalogFallback(rows); }).catch(() => {});
     return () => ctrl.abort();
   }, [dropdownOpen, initialMovies.length, catalogFallback.length]);
 
@@ -75,7 +75,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
     if (!trimmedQuery) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      fetchMovies(trimmedQuery, ctrl.signal)
+      fetchMovies(trimmedQuery, "", ctrl.signal)
         .then((results) => { if (!ctrl.signal.aborted) setRemoteSearch({ query: trimmedQuery, results, error: null }); })
         .catch((err) => {
           if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
@@ -88,7 +88,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   useEffect(() => {
     if (!activeGenre) return;
     const ctrl = new AbortController();
-    fetchMovies("", ctrl.signal, activeGenre)
+    fetchMovies("", activeGenre, ctrl.signal)
       .then((items) => {
         if (!ctrl.signal.aborted) {
           setGenreFeed({ key: genreKey, items, error: null });
@@ -298,12 +298,14 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
             ) : (
               watchlist.map((m) => (
                 <div key={m.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm">
-                  <button type="button" onClick={() => chooseSeed(m)} className="truncate text-left font-medium text-zinc-100 hover:underline">
-                    {m.title} ({m.release_year ?? "N/A"})
-                  </button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => toggleWatchlist(m)} className="h-7 shrink-0 text-xs text-zinc-400 hover:text-zinc-100">
-                    Remove
-                  </Button>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-zinc-100">{m.title}</p>
+                    <p className="font-mono text-[11px] text-zinc-400">{m.release_year ?? "N/A"} · ★ {m.vote_average.toFixed(1)}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button type="button" size="sm" variant="secondary" onClick={() => chooseSeed(m)} className="h-7 bg-zinc-100 px-2.5 text-xs text-zinc-950 hover:bg-white">Similar</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => toggleWatchlist(m)} className="h-7 px-2 text-xs text-zinc-400 hover:text-zinc-100">Remove</Button>
+                  </div>
                 </div>
               ))
             )}

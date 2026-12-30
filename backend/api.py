@@ -127,7 +127,7 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
             idxs = [int(i) for i in order if (not term or term in state.titles[int(i)]) and (not g_term or g_term in state.genres_set[int(i)])]
             if term:
                 idxs.sort(key=lambda i: (state.titles[i] != term, not state.titles[i].startswith(term)))
-            idxs = idxs[:15]
+            idxs = idxs[:12 if g_term else 15]
         rows = [state.df.iloc[i] for i in idxs]
         return {"movies": [_movie_dict(row, url) for row, url in zip(rows, _resolve_posters(rows))]}
 
