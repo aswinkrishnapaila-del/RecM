@@ -271,36 +271,78 @@ def test_stored_poster_url_bypasses_tmdb_fetch_and_falls_back_when_missing(tmp_p
     called_ids: list[str] = []
 
     def fake_get(url: str, params=None, timeout=None):
-        called_ids.append(url.rsplit("/", 1)[-1])
+        mid = url.rsplit("/", 1)[-1]
+        called_ids.append(mid)
         r = Mock()
         r.status_code = 200
-        r.json.return_value = {"poster_path": "/fallback.jpg"}
+        r.json.return_value = {"poster_path": f"/fallback-{mid}.jpg"}
         r.raise_for_status.return_value = None
         return r
 
     monkeypatch.setattr(requests, "get", fake_get)
     df = pd.DataFrame({
-        "id": pd.Series([1, 2, 3], dtype="int32"),
-        "title": pd.Series(["Stored Film", "Fallback Film", "Blank Film"], dtype="string"),
-        "overview": pd.Series(["a", "b", "c"], dtype="string"),
-        "genres_list": [["Drama"], ["Drama"], ["Drama"]],
-        "director": pd.Series(["D1", "D2", "D3"], dtype="string"),
-        "release_year": pd.Series([2010, 2011, 2012], dtype="Int16"),
-        "vote_average": pd.Series([8.0, 7.5, 7.0], dtype="float32"),
-        "vote_count": pd.Series([1000, 900, 800], dtype="int32"),
-        "weighted_score": pd.Series([8.0, 7.5, 7.0], dtype="float32"),
-        "poster_url": pd.Series(["https://upload.wikimedia.org/stored.jpg", pd.NA, ""], dtype="string"),
+        "id": pd.Series([1, 2, 3, 4], dtype="int32"),
+        "title": pd.Series(["Stored Film", "Fallback Film", "Whitespace Film", "Placeholder Film"], dtype="string"),
+        "overview": pd.Series(["a", "b", "c", "d"], dtype="string"),
+        "genres_list": [["Drama"], ["Drama"], ["Drama"], ["Drama"]],
+        "director": pd.Series(["D1", "D2", "D3", "D4"], dtype="string"),
+        "release_year": pd.Series([2010, 2011, 2012, 2013], dtype="Int16"),
+        "vote_average": pd.Series([8.0, 7.5, 7.0, 6.5], dtype="float32"),
+        "vote_count": pd.Series([1000, 900, 800, 700], dtype="int32"),
+        "weighted_score": pd.Series([8.0, 7.5, 7.0, 6.5], dtype="float32"),
+        "poster_url": pd.Series([
+            "https://upload.wikimedia.org/stored.jpg",
+            "nan",
+            "   ",
+            "https://placehold.co/500x750/0e1117/e4e4e7?text=Placeholder",
+        ], dtype="string"),
     })
     df.to_parquet(tmp_path / "movies.parquet", index=False)
-    np.savez_compressed(tmp_path / "top_k_sim.npz", indices=np.array([[1, 2], [0, 2], [0, 1]], dtype=np.int16), scores=np.full((3, 2), 0.7, dtype=np.float16))
+    indices = np.array([[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]], dtype=np.int16)
+    scores = np.tile(np.array([0.8, 0.5, 0.2], dtype=np.float16), (4, 1))
+    np.savez_compressed(tmp_path / "top_k_sim.npz", indices=indices, scores=scores)
 
     with TestClient(create_app(tmp_path)) as client:
         movies = {m["title"]: m["poster_url"] for m in client.get("/movies").json()["movies"]}
         assert movies["Stored Film"] == "https://upload.wikimedia.org/stored.jpg"
-        assert movies["Fallback Film"] == "https://image.tmdb.org/t/p/w500/fallback.jpg"
-        assert movies["Blank Film"] == "https://image.tmdb.org/t/p/w500/fallback.jpg"
-        assert "1" not in called_ids
-        rec = client.get("/recommend", params={"title": "Stored Film", "top_n": 2}).json()
-        assert rec["selected"]["poster_url"] == "https://upload.wikimedia.org/stored.jpg"
-        assert "1" not in called_ids
+        assert movies["Placeholder Film"] == "https://placehold.co/500x750/0e1117/e4e4e7?text=Placeholder"
+        assert movies["Fallback Film"] == "https://image.tmdb.org/t/p/w500/fallback-2.jpg"
+        assert movies["Whitespace Film"] == "https://image.tmdb.org/t/p/w500/fallback-3.jpg"
+        assert set(called_ids) == {"2", "3"}
 
+        called_ids.clear()
+        _fetch_tmdb_poster.cache_clear()
+        rec = client.get("/recommend", params={"title": "Stored Film", "top_n": 3}).json()
+        assert rec["selected"]["poster_url"] == "https://upload.wikimedia.org/stored.jpg"
+        recs = {r["title"]: r["poster_url"] for r in rec["recommendations"]}
+        assert recs["Fallback Film"] == "https://image.tmdb.org/t/p/w500/fallback-2.jpg"
+        assert recs["Whitespace Film"] == "https://image.tmdb.org/t/p/w500/fallback-3.jpg"
+        assert recs["Placeholder Film"] == "https://placehold.co/500x750/0e1117/e4e4e7?text=Placeholder"
+        assert set(called_ids) == {"2", "3"}
+
+
+def test_stored_poster_helpers_and_legacy_parquet_fallback(tmp_path: Path, monkeypatch):
+    from backend.api import _fetch_tmdb_poster, _movie_dict, _resolve_posters, create_app
+
+    _fetch_tmdb_poster.cache_clear()
+    monkeypatch.setenv("TMDB_API_KEY", "legacy-key")
+    monkeypatch.setattr(
+        requests,
+        "get",
+        lambda url, params=None, timeout=None: Mock(status_code=200, json=lambda: {"poster_path": "/legacy.jpg"}, raise_for_status=lambda: None),
+    )
+
+    row_stored = pd.Series({
+        "id": 9, "title": "Direct", "overview": "o", "genres_list": ["Drama"], "director": "D",
+        "release_year": 2020, "vote_average": 7.0, "vote_count": 50, "weighted_score": 6.0,
+        "poster_url": "https://upload.wikimedia.org/direct.jpg",
+    })
+    assert _movie_dict(row_stored)["poster_url"] == "https://upload.wikimedia.org/direct.jpg"
+
+    dup_a = row_stored.copy()
+    dup_b = row_stored.copy()
+    dup_b["poster_url"] = "https://upload.wikimedia.org/other.jpg"
+    assert _resolve_posters([dup_a, dup_b]) == ["https://upload.wikimedia.org/direct.jpg", "https://upload.wikimedia.org/other.jpg"]
+
+    with TestClient(create_app(_make_artifacts(tmp_path))) as client:
+        assert all(m["poster_url"] == "https://image.tmdb.org/t/p/w500/legacy.jpg" for m in client.get("/movies").json()["movies"])

@@ -62,15 +62,14 @@ def _stored_poster(row: pd.Series) -> str | None:
     if "poster_url" not in row.index or pd.isna(row["poster_url"]):
         return None
     val = str(row["poster_url"]).strip()
-    return val or None
+    return val if val.startswith(("http://", "https://", "data:image/")) else None
 
 
-def _resolve_posters(rows: list[pd.Series]) -> dict[int, str]:
-    resolved = {int(r["id"]): s for r in rows if (s := _stored_poster(r)) is not None}
-    missing = [int(r["id"]) for r in rows if int(r["id"]) not in resolved]
-    if missing:
-        resolved.update(_fetch_posters_batch(missing))
-    return resolved
+def _resolve_posters(rows: list[pd.Series]) -> list[str]:
+    pre = [_stored_poster(r) for r in rows]
+    missing = [int(r["id"]) for r, url in zip(rows, pre) if url is None]
+    fetched = _fetch_posters_batch(missing) if missing else {}
+    return [url if url is not None else fetched[int(r["id"])] for r, url in zip(rows, pre)]
 
 
 def _movie_dict(row: pd.Series, poster_url: str | None = None) -> dict:
@@ -130,8 +129,7 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
                 idxs.sort(key=lambda i: (state.titles[i] != term, not state.titles[i].startswith(term)))
             idxs = idxs[:15]
         rows = [state.df.iloc[i] for i in idxs]
-        posters = _resolve_posters(rows)
-        return {"movies": [_movie_dict(row, posters[int(row["id"])]) for row in rows]}
+        return {"movies": [_movie_dict(row, url) for row, url in zip(rows, _resolve_posters(rows))]}
 
     @api.get("/recommend")
     def recommend(
@@ -152,11 +150,11 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
         selected_row = state.df.iloc[idx]
         rec_rows = [state.df.iloc[int(nbrs[int(pos)])] for pos in order]
         posters = _resolve_posters([selected_row] + rec_rows)
-        selected = _movie_dict(selected_row, posters[int(selected_row["id"])])
+        selected = _movie_dict(selected_row, posters[0])
         selected_genres = set(selected["genres"])
         recs = []
-        for pos, row in zip(order, rec_rows):
-            rec = _movie_dict(row, posters[int(row["id"])])
+        for pos, row, url in zip(order, rec_rows, posters[1:]):
+            rec = _movie_dict(row, url)
             rec["similarity"] = round(float(sims[int(pos)]), 4)
             rec["hybrid_score"] = round(float(hybrid[int(pos)]), 4)
             rec["shared_genres"] = [g for g in rec["genres"] if g in selected_genres]
