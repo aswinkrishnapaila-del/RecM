@@ -176,7 +176,7 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     assert.ok(carouselSrc.includes("[activeIndex, items]"), "MovieCarousel effect must watch [activeIndex, items]");
 
     const hubSrc = readFileSync(resolve(frontendRoot, "src/components/MovieHub.tsx"), "utf-8");
-    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "genreKey", "readWatchlist", "toggleWatchlistItem", "DialogDescription", ">Similar<", ">Remove<"]) {
+    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "genreKey", "readWatchlist", "toggleWatchlistItem", "DialogDescription", ">Similar<", ">Remove<", "Find movies similar to", "from watchlist"]) {
       assert.ok(hubSrc.includes(sym), `MovieHub missing ${sym}`);
     }
   } finally {

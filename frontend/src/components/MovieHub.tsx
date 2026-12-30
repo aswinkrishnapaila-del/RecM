@@ -303,8 +303,8 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
                     <p className="font-mono text-[11px] text-zinc-400">{m.release_year ?? "N/A"} · ★ {m.vote_average.toFixed(1)}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <Button type="button" size="sm" variant="secondary" onClick={() => chooseSeed(m)} className="h-7 bg-zinc-100 px-2.5 text-xs text-zinc-950 hover:bg-white">Similar</Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => toggleWatchlist(m)} className="h-7 px-2 text-xs text-zinc-400 hover:text-zinc-100">Remove</Button>
+                    <Button type="button" size="sm" variant="secondary" aria-label={`Find movies similar to ${m.title}`} onClick={() => chooseSeed(m)} className="h-7 bg-zinc-100 px-2.5 text-xs text-zinc-950 hover:bg-white">Similar</Button>
+                    <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${m.title} from watchlist`} onClick={() => toggleWatchlist(m)} className="h-7 px-2 text-xs text-zinc-400 hover:text-zinc-100">Remove</Button>
                   </div>
                 </div>
               ))
