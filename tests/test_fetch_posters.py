@@ -74,10 +74,14 @@ def test_resolve_poster_precedence_encoding_and_edge_cases(monkeypatch: pytest.M
             return _resp(200, {"type": "standard", "thumbnail": {"source": "https://upload.wikimedia.org/map.gif"}})
         if "BadJson_(film)" in url:
             r = _resp(200)
-            r.json.side_effect = ValueError("bad json")
+            r.json.side_effect = requests.JSONDecodeError("bad json", "<html>", 0)
             return r
         if url.endswith("/BadJson"):
+            return _resp(200, {"type": "standard", "thumbnail": {"source": "https://upload.wikimedia.org/badjson_next.jpg"}})
+        if "TimeoutFilm_(film)" in url:
             raise requests.Timeout("timed out")
+        if "BadThumb_(film)" in url:
+            return _resp(200, {"type": "standard", "thumbnail": {"source": "https://[broken"}})
         return _resp(404)
 
     monkeypatch.setattr(requests, "get", fake_get)
@@ -94,7 +98,9 @@ def test_resolve_poster_precedence_encoding_and_edge_cases(monkeypatch: pytest.M
     assert len(throttled_urls) == 2 and not any(u.endswith("/Throttled") or "Throttled_(film)" in u for u in throttled_urls)
 
     assert resolve_poster(11, "Disambig", None, api_key="") == "https://placehold.co/500x750/0e1117/e4e4e7?text=Disambig"
-    assert resolve_poster(12, "BadJson", "abc", api_key="") == "https://placehold.co/500x750/0e1117/e4e4e7?text=BadJson"
+    assert resolve_poster(12, "BadJson", "abc", api_key="") == "https://upload.wikimedia.org/badjson_next.jpg"
+    assert resolve_poster(15, "TimeoutFilm", None, api_key="") == "https://placehold.co/500x750/0e1117/e4e4e7?text=TimeoutFilm"
+    assert resolve_poster(16, "BadThumb", None, api_key="") == "https://placehold.co/500x750/0e1117/e4e4e7?text=BadThumb"
     assert resolve_poster(13, "Unknown Film", float("inf"), api_key="") == "https://placehold.co/500x750/0e1117/e4e4e7?text=Unknown%20Film"
     assert resolve_poster(14, pd.NA, pd.NA, api_key="") == "https://placehold.co/500x750/0e1117/e4e4e7?text=Film"
     assert resolve_poster(754, "Face/Off", 1997, api_key="") == "https://placehold.co/500x750/0e1117/e4e4e7?text=Face%2FOff"
@@ -179,6 +185,17 @@ def test_backfill_edge_cases_and_crash_flush(tmp_path: Path, monkeypatch: pytest
     assert fp.backfill_posters(empty_pq, checkpoint_every=0) == 0.0
     assert "poster_url" in pd.read_parquet(empty_pq).columns
 
+    malformed_pq = tmp_path / "malformed.parquet"
+    pd.DataFrame({
+        "id": pd.Series([501], dtype="int32"),
+        "title": pd.Series(["BrokenUrl"], dtype="string"),
+        "release_year": pd.Series([2022], dtype="Int16"),
+        "poster_url": pd.Series(["https://[broken"], dtype="string"),
+    }).to_parquet(malformed_pq, index=False)
+    assert fp.backfill_posters(malformed_pq) == pytest.approx(100.0)
+    assert pd.read_parquet(malformed_pq).iloc[0]["poster_url"] == "https://image.tmdb.org/t/p/w500/501.jpg"
+
+    calls.clear()
     many_pq = tmp_path / "many.parquet"
     n = 15
     pd.DataFrame({
@@ -206,6 +223,7 @@ def test_backfill_edge_cases_and_crash_flush(tmp_path: Path, monkeypatch: pytest
         return "https://image.tmdb.org/t/p/w500/ok.jpg"
 
     monkeypatch.setattr(fp, "resolve_poster", flaky_resolve)
+    monkeypatch.setattr(fp, "as_completed", lambda futs: [f for f, _ in sorted(futs.items(), key=lambda kv: kv[1])])
     with pytest.raises(RuntimeError, match="boom"):
         fp.backfill_posters(crash_pq, checkpoint_every=10)
     assert not crash_pq.with_suffix(".parquet.tmp").exists()
