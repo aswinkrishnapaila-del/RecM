@@ -55,7 +55,7 @@ export function MovieCarousel({ items, activeIndex, loading = false, watchlistId
 
   if (!items.length) {
     return (
-      <div role="status" className="flex h-[380px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.02] font-mono text-xs tracking-[0.2em] text-zinc-400 uppercase">
+      <div role="status" className="flex h-[460px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.02] font-mono text-xs tracking-[0.2em] text-zinc-400 uppercase">
         {loading ? "Loading recommendations…" : "No recommendations loaded"}
       </div>
     );
@@ -79,7 +79,7 @@ export function MovieCarousel({ items, activeIndex, loading = false, watchlistId
           onSelectIndex(activeIndex + 1);
         }
       }}
-      className="relative flex h-[410px] w-full items-center justify-center overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-white/30"
+      className="relative flex h-[460px] w-full items-center justify-center overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-white/30"
       style={{ perspective: "1100px" }}
     >
       <div className="relative flex h-full w-full items-center justify-center" style={{ transformStyle: "preserve-3d" }}>

@@ -83,9 +83,9 @@ test("fetchRecommendations sends top_n/encoded title and formats 404 & 422 array
     ],
   };
 
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    calls.push(url);
+    calls.push(`${url}${init?.signal ? "#sig" : ""}`);
     if (url.includes("Unknown")) {
       return new Response(JSON.stringify({ detail: "Movie 'Unknown' not found" }), { status: 404 });
     }
@@ -106,6 +106,10 @@ test("fetchRecommendations sends top_n/encoded title and formats 404 & 422 array
       calls[0],
       "http://localhost:8000/recommend?title=M*A*S*H+%2B+100%25+%26+%3F&quality_weight=0.25&top_n=8",
     );
+
+    const ctrl = new AbortController();
+    await (fetchRecommendations as (t: string, q?: number, s?: AbortSignal) => Promise<RecommendResponse>)("Inception", 0.3, ctrl.signal);
+    assert.equal(calls[1], "http://localhost:8000/recommend?title=Inception&quality_weight=0.3#sig");
 
     await assert.rejects(() => fetchRecommendations("Unknown", 0.3), /404.*not found/i);
     await assert.rejects(() => fetchRecommendations("", 0.3), /API 422: String should have at least 1 character/);

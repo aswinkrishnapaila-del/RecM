@@ -8,9 +8,29 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { fetchMovies, fetchRecommendations, fetchTrailerKey, type CarouselMovie, type Movie, type Recommendation } from "@/lib/api";
+import { computeCoverflowSlot } from "@/lib/coverflow";
 import { readWatchlist, toggleWatchlistItem } from "@/lib/watchlist";
 
 const GENRES = ["Sci-Fi", "Thriller", "Animation", "Drama", "Action", "Crime"] as const;
+const SKELETON_OFFSETS = [-2, -1, 0, 1, 2] as const;
+
+function CarouselSkeleton() {
+  return (
+    <div role="status" aria-label="Loading recommendations" className="relative flex h-[460px] w-full items-center justify-center overflow-hidden" style={{ perspective: "1100px" }}>
+      <div className="relative flex h-full w-full items-center justify-center" style={{ transformStyle: "preserve-3d" }}>
+        {SKELETON_OFFSETS.map((offset) => {
+          const slot = computeCoverflowSlot(offset);
+          return (
+            <div key={offset} style={{ zIndex: slot.zIndex, opacity: slot.opacity, transform: `translateX(${slot.x}px) scale(${slot.scale}) rotateY(${slot.rotateY}deg)` }} className="absolute w-56 animate-pulse rounded-xl border border-white/15 bg-zinc-900">
+              <div className="aspect-[2/3] w-full rounded-t-xl bg-zinc-800/70" />
+              <div className="space-y-2 p-3"><div className="h-4 w-3/4 rounded bg-zinc-800/80" /><div className="h-3 w-1/2 rounded bg-zinc-800/60" /></div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const hubRef = useRef<HTMLElement>(null);
@@ -48,8 +68,17 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const carouselItems: CarouselMovie[] = activeGenre ? (genreSettled ? genreFeed.items : []) : recommendations;
   const error = activeGenre ? (genreSettled ? genreFeed.error : null) : (errorState?.key === reqKey ? errorState.message : null);
   const loading = activeGenre ? (!genreSettled && error === null) : (loadedKey !== reqKey && error === null);
+  const [slowWakeKey, setSlowWakeKey] = useState("");
+  const activeLoadKey = loading ? (activeGenre ? `g:${genreKey}` : `r:${reqKey}`) : "";
+  const slowWake = Boolean(activeLoadKey) && slowWakeKey === activeLoadKey;
   const watchlistIds = new Set(watchlist.map((m) => m.id));
   const detailId = detailMovie?.id ?? null;
+
+  useEffect(() => {
+    if (!activeLoadKey) return;
+    const timer = setTimeout(() => setSlowWakeKey(activeLoadKey), 3000);
+    return () => clearTimeout(timer);
+  }, [activeLoadKey]);
 
   useEffect(() => {
     if (!hubRef.current || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -131,6 +160,11 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
     return () => ctrl.abort();
   }, [detailId]);
 
+  const [searchCursor, setSearchCursor] = useState(-1);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const safeSearchIdx = searchResults.length === 0 ? -1 : searchCursor >= searchResults.length ? 0 : searchCursor;
+  const showDropdown = dropdownOpen && Boolean(searchResults.length > 0 || searchError || (trimmedQuery && searchSettled));
+
   const chooseSeed = (movie: Movie) => {
     if (movie.title !== seedTitle) {
       setCustomSeed(movie.title);
@@ -141,6 +175,8 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
     setActiveGenre(null);
     setSelected(movie);
     setActiveIndex(0);
+    setQuery("");
+    setSearchCursor(-1);
     setDropdownOpen(false);
     setDetailMovie(null);
     setTrailer(null);
@@ -156,35 +192,87 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   return (
     <main ref={hubRef} className="min-h-screen bg-[#0a0a0c] px-6 py-8 text-zinc-100 md:px-12">
       <div className="mx-auto max-w-6xl space-y-8">
-        <header className="hub-enter flex flex-wrap items-center gap-3 border-b border-white/10 pb-6">
+        <header className="hub-enter relative z-40 flex flex-wrap items-center gap-3 border-b border-white/10 pb-6">
           <div className="mr-auto">
             <p className="font-mono text-[11px] tracking-[0.22em] text-zinc-400 uppercase">CINEMATCH · STUDIO WORKSPACE</p>
             <h1 className="mt-1 font-serif text-3xl tracking-tight text-zinc-50 md:text-4xl">Hybrid Resonance Deck</h1>
           </div>
           <div
             ref={searchBoxRef}
-            onKeyDown={(e) => { if (e.key === "Escape") setDropdownOpen(false); }}
-            onBlur={(e) => { if (!searchBoxRef.current?.contains(e.relatedTarget as Node | null)) setDropdownOpen(false); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setDropdownOpen(true);
+                if (searchResults.length > 0) {
+                  const next = safeSearchIdx < searchResults.length - 1 ? safeSearchIdx + 1 : 0;
+                  setSearchCursor(next);
+                  optionRefs.current[next]?.scrollIntoView({ block: "nearest" });
+                }
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setDropdownOpen(true);
+                if (searchResults.length > 0) {
+                  const next = safeSearchIdx > 0 ? safeSearchIdx - 1 : searchResults.length - 1;
+                  setSearchCursor(next);
+                  optionRefs.current[next]?.scrollIntoView({ block: "nearest" });
+                }
+              } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && showDropdown && searchResults.length > 0) {
+                e.preventDefault();
+                chooseSeed(searchResults[safeSearchIdx >= 0 ? safeSearchIdx : 0]);
+              } else if (e.key === "Escape") {
+                setDropdownOpen(false);
+                setSearchCursor(-1);
+              }
+            }}
+            onBlur={(e) => {
+              if (e.relatedTarget instanceof Node && !searchBoxRef.current?.contains(e.relatedTarget)) {
+                setDropdownOpen(false);
+              }
+            }}
             className="relative w-full md:w-80"
           >
             <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-zinc-400" />
             <Input
               value={query}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={showDropdown}
+              aria-controls="movie-search-listbox"
+              aria-activedescendant={showDropdown && safeSearchIdx >= 0 ? `movie-search-option-${searchResults[safeSearchIdx].id}` : undefined}
               placeholder="Search 4,803 films..."
               aria-label="Search 4,803 films"
-              onFocus={() => setDropdownOpen(true)}
-              onChange={(e) => { setQuery(e.target.value); setDropdownOpen(true); }}
+              onFocus={() => { setDropdownOpen(true); setSearchCursor(-1); }}
+              onChange={(e) => { setQuery(e.target.value); setSearchCursor(-1); setDropdownOpen(true); }}
               className="h-9 border-white/15 bg-white/[0.04] pl-9 text-sm text-zinc-100 placeholder:text-zinc-500"
             />
-            {dropdownOpen && (searchResults.length > 0 || searchError || (trimmedQuery && searchSettled)) && (
-              <div className="absolute z-40 mt-2 max-h-72 w-full overflow-y-auto rounded-xl border border-white/15 bg-zinc-950 p-1 shadow-xl">
+            {showDropdown && (
+              <div
+                id="movie-search-listbox"
+                role="listbox"
+                style={{ colorScheme: "dark" }}
+                className="absolute z-50 mt-2 max-h-72 w-full overflow-y-auto rounded-xl border border-white/15 bg-zinc-950 p-1 shadow-2xl"
+              >
                 {searchError ? (
                   <p className="px-3 py-2 text-xs text-red-300">{searchError}</p>
                 ) : searchResults.length === 0 ? (
                   <p className="px-3 py-2 text-xs text-zinc-400">No matching films.</p>
                 ) : (
-                  searchResults.map((m) => (
-                    <button key={m.id} type="button" onClick={() => chooseSeed(m)} className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-zinc-200 hover:bg-white/10">
+                  searchResults.map((m, idx) => (
+                    <button
+                      key={m.id}
+                      id={`movie-search-option-${m.id}`}
+                      ref={(el) => { optionRefs.current[idx] = el; }}
+                      role="option"
+                      tabIndex={-1}
+                      type="button"
+                      aria-selected={idx === safeSearchIdx}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onMouseEnter={() => setSearchCursor(idx)}
+                      onClick={() => chooseSeed(m)}
+                      className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                        idx === safeSearchIdx ? "bg-white/15 text-white" : "text-zinc-200 hover:bg-white/10"
+                      }`}
+                    >
                       <span className="truncate font-medium">{m.title}</span>
                       <span className="ml-2 shrink-0 font-mono text-[11px] text-zinc-400">{m.release_year ?? "N/A"}</span>
                     </button>
@@ -246,7 +334,8 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
         )}
 
         <section className="hub-enter space-y-5">
-          <MovieCarousel items={carouselItems} activeIndex={activeIndex} loading={loading} watchlistIds={watchlistIds} onSelectIndex={setActiveIndex} onInspect={setDetailMovie} onToggleWatchlist={toggleWatchlist} />
+          {slowWake && <p role="status" className="text-center font-mono text-xs tracking-[0.12em] text-amber-300/90">Waking Render free-tier server... first cold start takes ~25s</p>}
+          {loading ? <CarouselSkeleton /> : <MovieCarousel items={carouselItems} activeIndex={activeIndex} loading={loading} watchlistIds={watchlistIds} onSelectIndex={setActiveIndex} onInspect={setDetailMovie} onToggleWatchlist={toggleWatchlist} />}
           {activeRec && (
             <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-5 md:flex-row md:items-center">
               <div className="space-y-2">

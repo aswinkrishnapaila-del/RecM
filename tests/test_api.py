@@ -400,3 +400,85 @@ def test_get_trailer_key_and_endpoint(tmp_path: Path, monkeypatch):
     with TestClient(create_app(_make_artifacts(tmp_path))) as client:
         assert client.get("/trailer/999").json() == {"key": "unoffTr1"}
         assert client.get("/trailer/404").json() == {"key": None}
+
+
+def test_movies_keyword_ranking_word_boundaries_and_metadata_match(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    from backend.api import create_app
+
+    df = pd.DataFrame({
+        "id": pd.Series([1, 2, 3, 4, 5, 6, 7, 8], dtype="int32"),
+        "title": pd.Series([
+            "Avatar",
+            "Avengers: Age of Ultron",
+            "The Avengers",
+            "Captain America: The First Avenger",
+            "Gravity",
+            "Saving Private Ryan",
+            "Brave",
+            "Inception",
+        ], dtype="string"),
+        "overview": pd.Series([
+            "pandora alien world",
+            "ultron ai threat",
+            "earth mightiest heroes",
+            "super soldier origin",
+            "stranded in orbit",
+            "normandy rescue mission",
+            "scottish highlands archery",
+            "shared dreams heist",
+        ], dtype="string"),
+        "genres_list": [["Sci-Fi"], ["Action"], ["Action"], ["Action"], ["Sci-Fi"], ["Drama"], ["Animation"], ["Sci-Fi"]],
+        "director": pd.Series([
+            "James Cameron",
+            "Joss Whedon",
+            "Joss Whedon",
+            "Joe Johnston",
+            "Alfonso Cuaron",
+            "Steven Spielberg",
+            "M. Night Shyamalan",
+            "Christopher Nolan",
+        ], dtype="string"),
+        "release_year": pd.Series([2009, 2015, 2012, 2011, 2013, 1998, 2012, 2010], dtype="Int16"),
+        "vote_average": pd.Series([7.2, 7.3, 7.4, 6.6, 7.3, 7.9, 6.7, 8.1], dtype="float32"),
+        "vote_count": pd.Series([12000, 6900, 11800, 7000, 5800, 5100, 4700, 13752], dtype="int32"),
+        "weighted_score": pd.Series([7.1, 7.2, 7.3, 6.5, 7.2, 7.8, 6.6, 8.0], dtype="float32"),
+    })
+    df.to_parquet(tmp_path / "movies.parquet", index=False)
+    n = len(df)
+    np.savez_compressed(
+        tmp_path / "top_k_sim.npz",
+        indices=np.zeros((n, 2), dtype=np.int16),
+        scores=np.zeros((n, 2), dtype=np.float16),
+    )
+
+    with TestClient(create_app(tmp_path)) as client:
+        av = client.get("/movies", params={"q": "av"})
+        assert av.status_code == 200
+        assert [m["title"] for m in av.json()["movies"]] == [
+            "Avatar",
+            "Avengers: Age of Ultron",
+            "The Avengers",
+            "Captain America: The First Avenger",
+        ]
+
+        multi = client.get("/movies", params={"q": "captain avenger"})
+        assert multi.status_code == 200
+        assert [m["title"] for m in multi.json()["movies"]] == ["Captain America: The First Avenger"]
+
+        director = client.get("/movies", params={"q": "nolan"})
+        assert director.status_code == 200
+        assert [m["title"] for m in director.json()["movies"]] == ["Inception"]
+
+        dotted_director = client.get("/movies", params={"q": "M. Night Shyamalan"})
+        assert dotted_director.status_code == 200
+        assert [m["title"] for m in dotted_director.json()["movies"]] == ["Brave"]
+
+        overview = client.get("/movies", params={"q": "dreams"})
+        assert overview.status_code == 200
+        assert [m["title"] for m in overview.json()["movies"]] == ["Inception"]
+
+        for punctuation_q in ("c++(", "..."):
+            safe = client.get("/movies", params={"q": punctuation_q})
+            assert safe.status_code == 200
+            assert safe.json()["movies"] == []

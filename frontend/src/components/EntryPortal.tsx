@@ -5,15 +5,16 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { computeParallax, type PortalStill } from "@/lib/portal";
 
+export type BackendStatus = "waking" | "ready" | "error";
+
 const PORTAL_OPTICS = { strength: 0.35, depth: 0.6, curvature: 0.45, dispersion: 0.25, bend: 0.4, sheen: 0.6, frost: 3 } as const;
-const DEFAULT_STILLS: PortalStill[] = [{ title: "INCEPTION", year: 2010 }, { title: "THE DARK KNIGHT", year: 2008 }, { title: "INTERSTELLAR", year: 2014 }, { title: "MEMENTO", year: 2000 }];
 const STILL_SLOTS = [
   "top-[12%] left-[5%] -rotate-3 hidden md:block", "top-[14%] right-[6%] rotate-3 hidden md:block",
   "bottom-[13%] left-[8%] rotate-2 hidden lg:block", "bottom-[11%] right-[7%] -rotate-2 hidden lg:block",
 ];
 const isReduced = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
-export function EntryPortal({ onEnter, stills = DEFAULT_STILLS }: { onEnter: () => void; stills?: PortalStill[] }) {
+export function EntryPortal({ onEnter, stills = [], backendStatus = "waking", onRetry }: { onEnter: () => void; stills?: PortalStill[]; backendStatus?: BackendStatus; onRetry?: () => void }) {
   const rootRef = useRef<HTMLElement>(null), parallaxRef = useRef<HTMLDivElement>(null), scopeRef = useRef<Scope | null>(null);
   const rafRef = useRef<number | null>(null), leavingRef = useRef(false);
   const targetRef = useRef({ x: 0, y: 0 }), curRef = useRef({ x: 0, y: 0 });
@@ -91,21 +92,37 @@ export function EntryPortal({ onEnter, stills = DEFAULT_STILLS }: { onEnter: () 
         </div>
       </header>
       <div ref={parallaxRef} aria-hidden className="pointer-events-none absolute inset-0 z-[1] will-change-transform">
-        {stills.slice(0, 4).map((still, i) => (
-          <div key={`${still.title}-${i}`} className={`portal-still portal-exit absolute w-36 rounded-sm border border-white/15 bg-zinc-950/90 p-2 ${STILL_SLOTS[i]}`}>
-            <div className="mb-2 aspect-[2/3] w-full overflow-hidden rounded-[2px] bg-gradient-to-b from-zinc-800/80 to-zinc-950">{still.posterUrl ? <img src={still.posterUrl} alt={still.title} className="h-full w-full object-cover opacity-80" /> : <div className="flex h-full items-end p-2 font-mono text-[9px] tracking-widest text-zinc-500">PLATE 0{i + 1}</div>}</div>
-            <p className="truncate font-mono text-[10px] tracking-[0.16em] text-zinc-300">{still.title}</p>
-            <p className="font-mono text-[9px] tracking-[0.16em] text-zinc-500">{still.year ?? "ARCHIVE"}</p>
-          </div>
-        ))}
+        {stills.length === 0
+          ? STILL_SLOTS.map((slot, i) => (
+              <div key={i} className={`portal-still portal-exit absolute w-36 animate-pulse rounded-sm border border-white/10 bg-zinc-900 p-2 ${slot}`}>
+                <div className="mb-2 aspect-[2/3] w-full rounded-[2px] bg-zinc-800/70" />
+                <div className="mb-1 h-2.5 w-3/4 rounded bg-zinc-800/70" />
+                <div className="h-2 w-1/3 rounded bg-zinc-800/50" />
+              </div>
+            ))
+          : stills.slice(0, 4).map((still, i) => (
+              <div key={`${still.title}-${i}`} className={`portal-still portal-exit absolute w-36 rounded-sm border border-white/15 bg-zinc-950/90 p-2 ${STILL_SLOTS[i]}`}>
+                <div className="mb-2 aspect-[2/3] w-full overflow-hidden rounded-[2px] bg-gradient-to-b from-zinc-800/80 to-zinc-950">{still.posterUrl ? <img src={still.posterUrl} alt={still.title} className="h-full w-full object-cover opacity-80" /> : <div className="flex h-full items-end p-2 font-mono text-[9px] tracking-widest text-zinc-500">PLATE 0{i + 1}</div>}</div>
+                <p className="truncate font-mono text-[10px] tracking-[0.16em] text-zinc-300">{still.title}</p>
+                <p className="font-mono text-[9px] tracking-[0.16em] text-zinc-500">{still.year ?? "ARCHIVE"}</p>
+              </div>
+            ))}
       </div>
       <div className="relative z-10 mx-auto flex max-w-3xl flex-col items-center text-center">
         <p className="portal-meta portal-exit mb-5 font-mono text-xs tracking-[0.28em] text-zinc-400 uppercase">EDITORIAL RECOMMENDATION ARCHIVE</p>
         <h1 className="font-serif text-5xl leading-[0.95] tracking-[-0.02em] text-zinc-100 sm:text-7xl md:text-8xl"><span className="portal-line portal-exit block">Cinema, indexed</span><span className="portal-line portal-exit block italic text-zinc-300">by craft &amp; lineage.</span></h1>
         <p className="portal-meta portal-exit mt-6 max-w-md text-sm leading-relaxed text-zinc-400 md:text-base">Explore 4,803 curated films by director, theme, and weighted quality resonance.</p>
-        <div className="portal-cta portal-exit mt-10"><Glass optics={PORTAL_OPTICS} style={{ display: "inline-flex" }} className="rounded-full bg-white/[0.06]"><Button type="button" onClick={handleEnter} className="h-auto rounded-full border border-white/20 bg-transparent px-8 py-4 text-sm font-medium tracking-wide text-zinc-50 hover:bg-white/[0.08]">Enter Studio <ArrowUpRight className="ml-1.5 size-4" /></Button></Glass></div>
+        <div className="portal-cta portal-exit mt-10"><Glass optics={PORTAL_OPTICS} style={{ display: "inline-flex" }} className="rounded-full bg-white/[0.06]"><Button type="button" onClick={handleEnter} className="h-auto rounded-full border border-white/20 bg-transparent px-8 py-4 text-sm font-medium tracking-wide text-zinc-50 hover:bg-white/[0.08]">Enter Experience <ArrowUpRight className="ml-1.5 size-4" /></Button></Glass></div>
       </div>
-      <footer className="portal-meta portal-exit relative z-10 flex items-center justify-between border-t border-white/10 pt-4 font-mono text-[10px] tracking-[0.22em] text-zinc-500 uppercase"><span>FIG. 01 — OPTICS 0.35 / FROST 3</span><span>TMDB 5000 CORPUS</span></footer>
+      <footer className="portal-meta portal-exit relative z-10 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 font-mono text-[10px] tracking-[0.22em] text-zinc-500 uppercase">
+        <span>FIG. 01 — OPTICS 0.35 / FROST 3</span>
+        <span role="status" className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-zinc-300">
+          {backendStatus === "waking" && <><span className="size-1.5 animate-pulse rounded-full bg-amber-400" />WAKING ML ENGINE...</>}
+          {backendStatus === "ready" && <><span className="size-1.5 rounded-full bg-emerald-400" />ENGINE READY</>}
+          {backendStatus === "error" && <><span className="size-1.5 rounded-full bg-red-400" />ENGINE OFFLINE{onRetry && <button type="button" onClick={onRetry} className="ml-1 cursor-pointer text-zinc-100 underline decoration-white/40 hover:text-white">RETRY</button>}</>}
+        </span>
+        <span>TMDB 5000 CORPUS</span>
+      </footer>
     </section>
   );
 }

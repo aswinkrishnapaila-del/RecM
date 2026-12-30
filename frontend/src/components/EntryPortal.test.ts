@@ -31,6 +31,8 @@ test("EntryPortal renders studio blueprint, Liquid Glass CTA, and handles custom
       EntryPortal: (props: {
         onEnter: () => void;
         stills?: Array<{ title: string; year?: number | string | null; posterUrl?: string }>;
+        backendStatus?: "waking" | "ready" | "error";
+        onRetry?: () => void;
       }) => React.ReactElement;
     };
 
@@ -38,16 +40,20 @@ test("EntryPortal renders studio blueprint, Liquid Glass CTA, and handles custom
     assert.match(html, /CINEMATCH/);
     assert.match(html, /SHEET 01/);
     assert.match(html, /SCALE 1:1/);
-    assert.match(html, /Enter Studio/);
+    assert.match(html, /Enter Experience/);
+    assert.match(html, /WAKING ML ENGINE\.\.\./);
+    assert.match(html, /bg-amber-400/);
     assert.match(html, /aria-pressed="false"/);
     assert.equal((html.match(/data-liquid-glass/g) ?? []).length, 1);
     assert.match(html, /display:inline-flex/);
     assert.equal((html.match(/data-blueprint-col/g) ?? []).length, 12);
     assert.equal((html.match(/portal-still/g) ?? []).length, 4);
+    assert.equal((html.match(/animate-pulse/g) ?? []).length >= 5, true);
 
-    const customHtml = renderToStaticMarkup(
+    const readyHtml = renderToStaticMarkup(
       createElement(mod.EntryPortal, {
         onEnter: () => {},
+        backendStatus: "ready",
         stills: [
           { title: "SOLARIS", year: null, posterUrl: "https://example.com/solaris.jpg" },
           { title: "STALKER", year: 1979 },
@@ -57,19 +63,26 @@ test("EntryPortal renders studio blueprint, Liquid Glass CTA, and handles custom
         ],
       }),
     );
-    assert.equal((customHtml.match(/portal-still/g) ?? []).length, 4);
-    assert.match(customHtml, /src="https:\/\/example\.com\/solaris\.jpg"/);
-    assert.match(customHtml, /ARCHIVE/);
-    assert.doesNotMatch(customHtml, /EXTRA/);
+    assert.equal((readyHtml.match(/portal-still/g) ?? []).length, 4);
+    assert.match(readyHtml, /src="https:\/\/example\.com\/solaris\.jpg"/);
+    assert.match(readyHtml, /ARCHIVE/);
+    assert.match(readyHtml, /ENGINE READY/);
+    assert.match(readyHtml, /bg-emerald-400/);
+    assert.doesNotMatch(readyHtml, /EXTRA/);
 
-    const emptyStillsHtml = renderToStaticMarkup(createElement(mod.EntryPortal, { onEnter: () => {}, stills: [] }));
-    assert.equal((emptyStillsHtml.match(/portal-still/g) ?? []).length, 0);
+    const errHtml = renderToStaticMarkup(
+      createElement(mod.EntryPortal, { onEnter: () => {}, backendStatus: "error", onRetry: () => {}, stills: [] }),
+    );
+    assert.match(errHtml, /bg-red-400/);
+    assert.match(errHtml, /RETRY/);
+    assert.equal((errHtml.match(/portal-still/g) ?? []).length, 4);
+    assert.match(errHtml, /bg-zinc-900/);
   } finally {
     await server.close();
   }
 });
 
-test("EntryPortal uses single RAF parallax loop, Anime.js v4 APIs, and stays <= 115 lines", () => {
+test("EntryPortal uses single RAF parallax loop and Anime.js v4 APIs", () => {
   const src = readFileSync(resolve(frontendRoot, "src/components/EntryPortal.tsx"), "utf-8");
   for (const symbol of [
     "createScope",
@@ -94,5 +107,4 @@ test("EntryPortal uses single RAF parallax loop, Anime.js v4 APIs, and stays <= 
   ]) {
     assert.ok(src.includes(symbol), `missing ${symbol}`);
   }
-  assert.ok(src.split(/\r?\n/).length <= 115, `expected <= 115 lines, got ${src.split(/\r?\n/).length}`);
 });

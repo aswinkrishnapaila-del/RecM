@@ -108,6 +108,52 @@ def _movie_dict(row: pd.Series, poster_url: str | None = None) -> dict:
     }
 
 
+_WORD_RE = re.compile(r"[a-z0-9]+")
+_OPERATOR_RE = re.compile(r"[+*?()\[\]{}|\\/<>]")
+
+
+def _words(text: object) -> tuple[str, ...]:
+    """Extract lowercase alphanumeric tokens from metadata text."""
+    return tuple(_WORD_RE.findall(str(text or "").casefold()))
+
+
+def _all_words_match(tokens: tuple[str, ...], candidate_words: tuple[str, ...] | frozenset[str]) -> bool:
+    """Return True when every query token prefixes at least one candidate word."""
+    return bool(tokens) and all(any(word.startswith(tok) for word in candidate_words) for tok in tokens)
+
+
+def _search_rank(state: object, idx: int, term: str, tokens: tuple[str, ...]) -> int | None:
+    """Score a movie index against a normalized search query across tiered fields."""
+    title = state.titles[idx]
+    if not title:
+        return None
+    if title == term:
+        return 0
+    if title.startswith(term):
+        return 1
+    title_words = state.title_words[idx]
+    padded_title = f" {title}"
+    if len(tokens) == 1:
+        if f" {term}" in padded_title or any(word.startswith(term) for word in title_words):
+            return 2
+    else:
+        if f" {term}" in padded_title:
+            return 2
+        if _all_words_match(tokens, title_words):
+            return 3
+    if len(term) < 3:
+        return None
+    if term in title:
+        return 4
+    meta_tokens = tokens if _OPERATOR_RE.search(term) else _words(term)
+    director_words = state.director_words[idx]
+    if _all_words_match(meta_tokens, director_words):
+        return 5
+    if (len(tokens) > 1 and term in state.overviews[idx]) or _all_words_match(meta_tokens, state.meta_words[idx]):
+        return 6
+    return None
+
+
 def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
     """Create the FastAPI application loading recommendation artifacts at startup."""
 
@@ -117,6 +163,9 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
         with np.load(artifacts_dir / "top_k_sim.npz") as sim:
             app.state.indices, app.state.scores = sim["indices"], sim["scores"]
         titles = [str(t).strip().casefold() for t in df["title"].fillna("")]
+        directors = [str(d).strip().casefold() for d in (df["director"] if "director" in df.columns else pd.Series([""] * len(df))).fillna("")]
+        overviews = [str(o).strip().casefold() for o in (df["overview"] if "overview" in df.columns else pd.Series([""] * len(df))).fillna("")]
+        genres_set = [{str(g).strip().casefold() for g in gs} if isinstance(gs, (list, tuple, np.ndarray)) else set() for gs in df["genres_list"]]
         vote_order = np.argsort(-df["vote_count"].fillna(0).to_numpy(), kind="stable")
         exact_map: dict[str, int] = {}
         for i in vote_order:
@@ -125,7 +174,14 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
         ws = df["weighted_score"].astype(float).to_numpy()
         span = float(ws.max() - ws.min()) if len(ws) else 0.0
         app.state.df, app.state.titles, app.state.vote_order = df, titles, vote_order
-        app.state.genres_set = [{str(g).strip().casefold() for g in gs} if isinstance(gs, (list, tuple, np.ndarray)) else set() for gs in df["genres_list"]]
+        app.state.title_words = [_words(t) for t in titles]
+        app.state.director_words = [frozenset(_words(d)) for d in directors]
+        app.state.overviews = overviews
+        app.state.meta_words = [
+            frozenset(word for genre_name in genres_set[i] for word in _words(genre_name)) | frozenset(_words(overviews[i]))
+            for i in range(len(df))
+        ]
+        app.state.genres_set = genres_set
         app.state.rating_order = vote_order[np.argsort(-np.nan_to_num(ws, nan=-np.inf)[vote_order], kind="stable")]
         app.state.popular_idx, app.state.exact_map = vote_order[:12], exact_map
         app.state.quality_norm = (ws - ws.min()) / span if span > 0 else np.zeros(len(df), dtype=float)
@@ -143,10 +199,22 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
             idxs = [int(i) for i in state.popular_idx]
         else:
             order = state.rating_order if g_term else state.vote_order
-            idxs = [int(i) for i in order if (not term or term in state.titles[int(i)]) and (not g_term or g_term in state.genres_set[int(i)])]
-            if term:
-                idxs.sort(key=lambda i: (state.titles[i] != term, not state.titles[i].startswith(term)))
-            idxs = idxs[:12 if g_term else 15]
+            tokens = tuple(tok for tok in term.split() if tok)
+            if term and not tokens:
+                idxs = []
+            elif term:
+                scored: list[tuple[int, int]] = []
+                for i in order:
+                    idx = int(i)
+                    if g_term and g_term not in state.genres_set[idx]:
+                        continue
+                    rank = _search_rank(state, idx, term, tokens)
+                    if rank is not None:
+                        scored.append((rank, idx))
+                scored.sort(key=lambda item: item[0])
+                idxs = [idx for _, idx in scored[:12 if g_term else 15]]
+            else:
+                idxs = [int(i) for i in order if g_term in state.genres_set[int(i)]][:12]
         rows = [state.df.iloc[i] for i in idxs]
         return {"movies": [_movie_dict(row, url) for row, url in zip(rows, _resolve_posters(rows))]}
 

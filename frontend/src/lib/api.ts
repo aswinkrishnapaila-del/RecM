@@ -69,15 +69,28 @@ export async function fetchMovies(q = "", genre = "", signal?: AbortSignal): Pro
 
 export async function fetchRecommendations(
   title: string,
-  qualityWeight = 0.25,
+  qualityWeight?: number,
+  signal?: AbortSignal,
+): Promise<RecommendResponse>;
+export async function fetchRecommendations(
+  title: string,
+  qualityWeight?: number,
   topN?: number,
   signal?: AbortSignal,
+): Promise<RecommendResponse>;
+export async function fetchRecommendations(
+  title: string,
+  qualityWeight = 0.25,
+  topNOrSignal?: number | AbortSignal,
+  signalArg?: AbortSignal,
 ): Promise<RecommendResponse> {
   const params: Record<string, string> = {
     title,
     quality_weight: String(qualityWeight),
   };
-  if (topN !== undefined) params.top_n = String(topN);
+  const isSignalArg = typeof topNOrSignal === "object" && topNOrSignal !== null;
+  const signal = isSignalArg ? topNOrSignal : signalArg;
+  if (typeof topNOrSignal === "number") params.top_n = String(topNOrSignal);
   return requestJson<RecommendResponse>("/recommend", params, signal);
 }
 

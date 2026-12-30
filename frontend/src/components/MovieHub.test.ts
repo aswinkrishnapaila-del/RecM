@@ -161,6 +161,9 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     assert.match(hubHtml, /quality weight/i);
     assert.match(hubHtml, /0\.25/);
     assert.match(hubHtml, /Loading recommendations/i);
+    assert.match(hubHtml, /h-\[460px\]/);
+    assert.equal((hubHtml.match(/animate-pulse/g) ?? []).length >= 5, true);
+    assert.equal((hubHtml.match(/bg-zinc-900/g) ?? []).length >= 5, true);
     assert.match(hubHtml, /Watchlist \(0\)/);
     for (const g of ["Sci-Fi", "Thriller", "Animation", "Drama", "Action", "Crime"]) {
       assert.match(hubHtml, new RegExp(g));
@@ -171,20 +174,69 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     };
     const appHtml = renderToStaticMarkup(createElement(appMod.default));
     assert.match(appHtml, /CINEMATCH/);
-    assert.match(appHtml, /Enter Studio/);
+    assert.match(appHtml, /Enter Experience/);
+    assert.match(appHtml, /WAKING ML ENGINE\.\.\./);
+
+    const appSrc = readFileSync(resolve(frontendRoot, "src/App.tsx"), "utf-8");
+    for (const sym of ['"waking"', '"ready"', '"error"', "backendStatus", "retryCount", "onRetry"]) {
+      assert.ok(appSrc.includes(sym), `App missing ${sym}`);
+    }
 
     const carouselSrc = readFileSync(resolve(frontendRoot, "src/components/MovieCarousel.tsx"), "utf-8");
-    for (const sym of ["createScope", "animate", "scope.revert()", "useLayoutEffect", "utils.set", "utils.remove(el)", "ArrowLeft", "ArrowRight", "e.currentTarget.focus", "onToggleWatchlist", "e.stopPropagation()", "cardRefs", "translateX", 'composition: "replace"', "duration: 420", 'ease: "outExpo"', "contain-layout", "contain-paint", 'decoding="async"']) {
+    for (const sym of ["createScope", "animate", "scope.revert()", "useLayoutEffect", "utils.set", "utils.remove(el)", "ArrowLeft", "ArrowRight", "e.currentTarget.focus", "onToggleWatchlist", "e.stopPropagation()", "cardRefs", "translateX", 'composition: "replace"', "duration: 420", 'ease: "outExpo"', "contain-layout", "contain-paint", 'decoding="async"', "h-[460px]"]) {
       assert.ok(carouselSrc.includes(sym), `MovieCarousel missing ${sym}`);
     }
     assert.ok(!carouselSrc.includes("@samasante/liquid-glass") && !carouselSrc.includes("backdrop-blur"), "MovieCarousel must not use Glass or backdrop-blur");
     assert.ok(carouselSrc.includes("[activeIndex, items]"), "MovieCarousel effect must watch [activeIndex, items]");
 
     const hubSrc = readFileSync(resolve(frontendRoot, "src/components/MovieHub.tsx"), "utf-8");
-    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "genreKey", "readWatchlist", "toggleWatchlistItem", "DialogDescription", ">Similar<", ">Remove<", "Find movies similar to", "from watchlist", "fetchTrailerKey", "Watch Trailer", "youtube-nocookie.com/embed/", "autoplay=1&rel=0", "aspect-video", "youtube.com/results?search_query=", "max-h-[90vh] overflow-y-auto", "sliderValue", "onValueCommitted"]) {
+    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "genreKey", "readWatchlist", "toggleWatchlistItem", "DialogDescription", ">Similar<", ">Remove<", "Find movies similar to", "from watchlist", "fetchTrailerKey", "Watch Trailer", "youtube-nocookie.com/embed/", "autoplay=1&rel=0", "aspect-video", "youtube.com/results?search_query=", "max-h-[90vh] overflow-y-auto", "sliderValue", "onValueCommitted", "CarouselSkeleton", "h-[460px]", "slowWake", "3000", "clearTimeout", "Waking Render free-tier server... first cold start takes ~25s"]) {
       assert.ok(hubSrc.includes(sym), `MovieHub missing ${sym}`);
     }
   } finally {
     await server.close();
+  }
+});
+
+
+import { test as _hubSearchTest } from "node:test";
+import _hubAssert from "node:assert/strict";
+import { readFileSync as _readHubSource } from "node:fs";
+
+_hubSearchTest("MovieHub search dropdown isolates stacking order, preserves scrollbar focus, and supports keyboard combobox navigation", () => {
+  const hubSource = _readHubSource(new URL("./MovieHub.tsx", import.meta.url), "utf8");
+
+  _hubAssert.match(
+    hubSource,
+    /<header[^>]*className="[^"]*\brelative\b[^"]*\bz-(?:40|50)\b/,
+    "<header> must establish a higher stacking context than sibling .hub-enter sections",
+  );
+  _hubAssert.match(
+    hubSource,
+    /z-50[^"]*overflow-y-auto/,
+    "Dropdown list should use z-50 above sibling sections",
+  );
+  _hubAssert.equal(
+    hubSource.includes('colorScheme: "dark"'),
+    true,
+    "Dropdown scroll container should opt into dark colorScheme scrollbar",
+  );
+  _hubAssert.equal(
+    hubSource.includes("e.relatedTarget instanceof Node"),
+    true,
+    "onBlur must ignore null relatedTarget from scrollbar clicks",
+  );
+  _hubAssert.equal(
+    hubSource.includes("onMouseDown={(e) => e.preventDefault()}"),
+    true,
+    "Result buttons must prevent premature input blur on mouse down",
+  );
+  _hubAssert.equal(
+    hubSource.includes("tabIndex={-1}"),
+    true,
+    "Result option buttons must stay out of Tab order when input owns focus",
+  );
+  for (const token of ['role="combobox"', "aria-activedescendant", 'role="listbox"', 'role="option"', "aria-selected", "ArrowDown", "ArrowUp", '"Enter"', "scrollIntoView"]) {
+    _hubAssert.equal(hubSource.includes(token), true, `Missing combobox support: ${token}`);
   }
 });
