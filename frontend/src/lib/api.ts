@@ -45,7 +45,7 @@ async function requestJson<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const query = new URLSearchParams(params).toString();
-  const res = await fetch(`${resolveApiBase()}${path}?${query}`, { signal });
+  const res = await fetch(`${resolveApiBase()}${path}${query ? `?${query}` : ""}`, { signal });
   if (!res.ok) {
     let detail = res.statusText || "Request failed";
     try {
@@ -79,4 +79,9 @@ export async function fetchRecommendations(
   };
   if (topN !== undefined) params.top_n = String(topN);
   return requestJson<RecommendResponse>("/recommend", params, signal);
+}
+
+export async function fetchTrailerKey(movieId: number, signal?: AbortSignal): Promise<string | null> {
+  const data = await requestJson<{ key?: unknown }>(`/trailer/${movieId}`, {}, signal);
+  return typeof data.key === "string" && /^[\w-]{1,32}$/.test(data.key) ? data.key : null;
 }

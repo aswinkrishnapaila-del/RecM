@@ -1,13 +1,13 @@
 import { animate, createScope, stagger } from "animejs";
-import { Bookmark, Film, Search, Sparkles, Star } from "lucide-react";
+import { Bookmark, Film, Play, Search, Sparkles, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MovieCarousel } from "@/components/MovieCarousel";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
-import { fetchMovies, fetchRecommendations, type CarouselMovie, type Movie, type Recommendation } from "@/lib/api";
+import { fetchMovies, fetchRecommendations, fetchTrailerKey, type CarouselMovie, type Movie, type Recommendation } from "@/lib/api";
 import { readWatchlist, toggleWatchlistItem } from "@/lib/watchlist";
 
 const GENRES = ["Sci-Fi", "Thriller", "Animation", "Drama", "Action", "Crime"] as const;
@@ -33,6 +33,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const [genreFeed, setGenreFeed] = useState<{ key: string; items: Movie[]; error: string | null }>({ key: "", items: [], error: null });
   const [watchlist, setWatchlist] = useState<Movie[]>(() => readWatchlist());
   const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [trailer, setTrailer] = useState<{ id: number; key: string | null; play?: boolean } | null>(null);
 
   const seedTitle = customSeed ?? initialSeed;
   const emptyCatalog = initialMovies.length > 0 ? initialMovies : catalogFallback;
@@ -47,6 +48,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const error = activeGenre ? (genreSettled ? genreFeed.error : null) : (errorState?.key === reqKey ? errorState.message : null);
   const loading = activeGenre ? (!genreSettled && error === null) : (loadedKey !== reqKey && error === null);
   const watchlistIds = new Set(watchlist.map((m) => m.id));
+  const detailId = detailMovie?.id ?? null;
 
   useEffect(() => {
     if (!hubRef.current || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -123,6 +125,13 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
     return () => { clearTimeout(timer); ctrl.abort(); };
   }, [seedTitle, qualityWeight, reqKey, activeGenre]);
 
+  useEffect(() => {
+    if (detailId === null) return;
+    const ctrl = new AbortController();
+    fetchTrailerKey(detailId, ctrl.signal).then((key) => { if (!ctrl.signal.aborted) setTrailer({ id: detailId, key }); }).catch((e) => { if (!ctrl.signal.aborted && !(e instanceof DOMException && e.name === "AbortError")) setTrailer({ id: detailId, key: null }); });
+    return () => ctrl.abort();
+  }, [detailId]);
+
   const chooseSeed = (movie: Movie) => {
     if (movie.title !== seedTitle) {
       setCustomSeed(movie.title);
@@ -135,6 +144,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
     setActiveIndex(0);
     setDropdownOpen(false);
     setDetailMovie(null);
+    setTrailer(null);
     setWatchlistOpen(false);
   };
 
@@ -256,7 +266,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
         </section>
       </div>
 
-      <Dialog open={Boolean(detailMovie)} onOpenChange={(open) => { if (!open) setDetailMovie(null); }}>
+      <Dialog open={Boolean(detailMovie)} onOpenChange={(open) => { if (!open) { setDetailMovie(null); setTrailer(null); } }}>
         <DialogContent className="border border-white/15 bg-zinc-950 text-zinc-100 sm:max-w-lg">
           {detailMovie && (
             <>
@@ -273,6 +283,11 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
                 {typeof detailMovie.hybrid_score === "number" && Number.isFinite(detailMovie.hybrid_score) && <Badge variant="outline" className="border-white/20 font-mono text-zinc-300">{Math.round(detailMovie.hybrid_score * 100)}% MATCH</Badge>}
               </div>
               <p className="text-sm leading-relaxed text-zinc-300">{detailMovie.overview || "No synopsis available."}</p>
+              {trailer?.id === detailMovie.id && (trailer.play && trailer.key
+                ? <div className="aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-black"><iframe src={`https://www.youtube-nocookie.com/embed/${trailer.key}?autoplay=1&rel=0`} title={`${detailMovie.title} trailer`} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen className="h-full w-full" /></div>
+                : trailer.key
+                  ? <Button type="button" variant="outline" size="sm" onClick={() => setTrailer({ id: detailMovie.id, key: trailer.key, play: true })} className="w-fit gap-1.5 rounded-full border-white/20 bg-transparent text-zinc-100 hover:bg-white/10"><Play className="size-3.5" /> Watch Trailer</Button>
+                  : <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`${detailMovie.title} ${detailMovie.release_year ?? ""} trailer`.trim())}`} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm", className: "w-fit gap-1.5 rounded-full border-white/20 bg-transparent text-zinc-100 hover:bg-white/10" })}><Play className="size-3.5" /> Search Trailer on YouTube</a>)}
               <DialogFooter className="gap-2 border-white/10 bg-zinc-900/60">
                 <Button type="button" variant="outline" onClick={() => toggleWatchlist(detailMovie)} className="rounded-full border-white/20 bg-transparent text-zinc-100 hover:bg-white/10">
                   {watchlistIds.has(detailMovie.id) ? "Remove from Watchlist" : "Save to Watchlist"}

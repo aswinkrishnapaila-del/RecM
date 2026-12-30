@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   fetchMovies,
   fetchRecommendations,
+  fetchTrailerKey,
   resolveApiBase,
   type Movie,
   type RecommendResponse,
@@ -108,6 +109,27 @@ test("fetchRecommendations sends top_n/encoded title and formats 404 & 422 array
 
     await assert.rejects(() => fetchRecommendations("Unknown", 0.3), /404.*not found/i);
     await assert.rejects(() => fetchRecommendations("", 0.3), /API 422: String should have at least 1 character/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("fetchTrailerKey queries /trailer/{id} and rejects unsafe keys", async () => {
+  const calls: string[] = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.endsWith("/27205")) return new Response(JSON.stringify({ key: "dQw4w9WgXcQ" }), { status: 200 });
+    if (url.endsWith("/666")) return new Response(JSON.stringify({ key: "../../evil" }), { status: 200 });
+    return new Response(JSON.stringify({ key: null }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    assert.equal(await fetchTrailerKey(27205), "dQw4w9WgXcQ");
+    assert.equal(calls[0], "http://localhost:8000/trailer/27205");
+    assert.equal(await fetchTrailerKey(666), null);
+    assert.equal(await fetchTrailerKey(999), null);
   } finally {
     globalThis.fetch = origFetch;
   }

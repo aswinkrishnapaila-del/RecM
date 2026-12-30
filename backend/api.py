@@ -1,4 +1,5 @@
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from functools import lru_cache
@@ -37,6 +38,24 @@ def _fetch_tmdb_poster(movie_id: int, api_key: str) -> str | None:
     data = resp.json()
     path = data.get("poster_path") if isinstance(data, dict) else None
     return f"https://image.tmdb.org/t/p/w500{path}" if path else None
+
+
+@lru_cache(maxsize=512)
+def _fetch_trailer_key(movie_id: int, api_key: str) -> str | None:
+    resp = requests.get(f"https://api.themoviedb.org/3/movie/{int(movie_id)}/videos", params={"api_key": api_key}, timeout=2.5)
+    if resp.status_code == 404: return None
+    resp.raise_for_status()
+    raw = (d.get("results") if isinstance(d := resp.json(), dict) else None)
+    vids = [v for v in (raw if isinstance(raw, list) else []) if isinstance(v, dict) and v.get("site") == "YouTube" and isinstance(v.get("key"), str) and re.fullmatch(r"[\w-]{1,32}", v["key"].strip())]
+    vids.sort(key=lambda v: (v.get("type") != "Trailer", v.get("official") is not True))
+    return vids[0]["key"].strip() if vids else None
+
+def get_trailer_key(movie_id: int) -> str | None:
+    """Return cached TMDB YouTube trailer key or None if unavailable."""
+    api_key = os.getenv("TMDB_API_KEY", "").strip()
+    try: return _fetch_trailer_key(int(movie_id), api_key) if api_key else None
+    except (requests.RequestException, ValueError): return None
+get_trailer_key.cache_clear = _fetch_trailer_key.cache_clear  # type: ignore[attr-defined]
 
 
 def fetch_poster_url(movie_id: int) -> str:
@@ -130,6 +149,9 @@ def create_app(artifacts_dir: Path = DEFAULT_ARTIFACTS) -> FastAPI:
             idxs = idxs[:12 if g_term else 15]
         rows = [state.df.iloc[i] for i in idxs]
         return {"movies": [_movie_dict(row, url) for row, url in zip(rows, _resolve_posters(rows))]}
+
+    @api.get("/trailer/{movie_id}")
+    def movie_trailer(movie_id: int) -> dict[str, str | None]: return {"key": get_trailer_key(movie_id)}
 
     @api.get("/recommend")
     def recommend(

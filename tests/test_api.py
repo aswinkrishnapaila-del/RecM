@@ -348,3 +348,55 @@ def test_stored_poster_helpers_and_legacy_parquet_fallback(tmp_path: Path, monke
 
     with TestClient(create_app(_make_artifacts(tmp_path))) as client:
         assert all(m["poster_url"] == "https://image.tmdb.org/t/p/w500/legacy.jpg" for m in client.get("/movies").json()["movies"])
+
+
+def test_get_trailer_key_and_endpoint(tmp_path: Path, monkeypatch):
+    from backend.api import create_app, get_trailer_key
+
+    monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    get_trailer_key.cache_clear()
+    assert get_trailer_key(27205) is None
+
+    with TestClient(create_app(_make_artifacts(tmp_path))) as client:
+        assert client.get("/trailer/27205").json() == {"key": None}
+
+    monkeypatch.setenv("TMDB_API_KEY", "trailer-key")
+    payload = {
+        "results": [
+            {"site": "Vimeo", "type": "Trailer", "official": True, "key": "vimeo1"},
+            {"site": "YouTube", "type": "Trailer", "official": True, "key": "../../bad?x=1"},
+            {"site": "YouTube", "type": "Teaser", "official": True, "key": "teaserKey1"},
+            {"site": "YouTube", "type": "Trailer", "official": False, "key": "unoffTr1"},
+            {"site": "YouTube", "type": "Trailer", "official": True, "key": "offTr12345"},
+        ]
+    }
+    calls: list[dict] = []
+
+    def fake_get(url: str, params=None, timeout=None):
+        calls.append({"url": url, "params": params, "timeout": timeout})
+        r = Mock()
+        r.status_code = 200
+        r.json.return_value = payload
+        r.raise_for_status.return_value = None
+        return r
+
+    get_trailer_key.cache_clear()
+    monkeypatch.setattr(requests, "get", fake_get)
+    assert get_trailer_key(27205) == "offTr12345"
+    assert get_trailer_key(27205) == "offTr12345"
+    assert len(calls) == 1
+    assert calls[0]["url"] == "https://api.themoviedb.org/3/movie/27205/videos"
+    assert calls[0]["timeout"] == 2.5
+
+    get_trailer_key.cache_clear()
+    payload["results"] = [v for v in payload["results"] if v["key"] != "offTr12345"]
+    assert get_trailer_key(27205) == "unoffTr1"
+
+    get_trailer_key.cache_clear()
+    ok_resp = Mock(status_code=200, json=lambda: payload, raise_for_status=lambda: None)
+    nf_resp = Mock(status_code=404)
+    monkeypatch.setattr(requests, "get", Mock(side_effect=[requests.Timeout("slow"), ok_resp, nf_resp]))
+    assert get_trailer_key(999) is None
+    with TestClient(create_app(_make_artifacts(tmp_path))) as client:
+        assert client.get("/trailer/999").json() == {"key": "unoffTr1"}
+        assert client.get("/trailer/404").json() == {"key": None}
