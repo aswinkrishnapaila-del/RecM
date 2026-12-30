@@ -267,7 +267,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
       </div>
 
       <Dialog open={Boolean(detailMovie)} onOpenChange={(open) => { if (!open) { setDetailMovie(null); setTrailer(null); } }}>
-        <DialogContent className="border border-white/15 bg-zinc-950 text-zinc-100 sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto border border-white/15 bg-zinc-950 text-zinc-100 sm:max-w-lg">
           {detailMovie && (
             <>
               <DialogHeader>
