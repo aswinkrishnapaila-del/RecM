@@ -36,11 +36,13 @@ export function MovieCarousel({ items, activeIndex, loading = false, watchlistId
         if (!el) return;
         const offset = idx - activeIndex;
         if (Math.abs(offset) > 3) {
+          utils.remove(el);
           delete el.dataset.positioned;
           return;
         }
         const slot = computeCoverflowSlot(offset);
         if (!el.dataset.positioned || reduced) {
+          utils.remove(el);
           utils.set(el, { translateX: slot.x, scale: slot.scale, rotateY: slot.rotateY, opacity: slot.opacity });
           el.dataset.positioned = "1";
         } else {
