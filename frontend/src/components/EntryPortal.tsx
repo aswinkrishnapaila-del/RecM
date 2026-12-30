@@ -94,7 +94,7 @@ export function EntryPortal({ onEnter, stills = [], backendStatus = "waking", on
       <div ref={parallaxRef} aria-hidden className="pointer-events-none absolute inset-0 z-[1] will-change-transform">
         {stills.length === 0
           ? STILL_SLOTS.map((slot, i) => (
-              <div key={i} className={`portal-still portal-exit absolute w-36 animate-pulse rounded-sm border border-white/10 bg-zinc-900 p-2 ${slot}`}>
+              <div key={i} className={`portal-still portal-exit absolute w-36 rounded-sm border border-white/10 bg-zinc-900 p-2 ${motionOff ? "" : "animate-pulse "}${slot}`}>
                 <div className="mb-2 aspect-[2/3] w-full rounded-[2px] bg-zinc-800/70" />
                 <div className="mb-1 h-2.5 w-3/4 rounded bg-zinc-800/70" />
                 <div className="h-2 w-1/3 rounded bg-zinc-800/50" />
@@ -117,7 +117,7 @@ export function EntryPortal({ onEnter, stills = [], backendStatus = "waking", on
       <footer className="portal-meta portal-exit relative z-10 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 font-mono text-[10px] tracking-[0.22em] text-zinc-500 uppercase">
         <span>FIG. 01 — OPTICS 0.35 / FROST 3</span>
         <span role="status" className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-zinc-300">
-          {backendStatus === "waking" && <><span className="size-1.5 animate-pulse rounded-full bg-amber-400" />WAKING ML ENGINE...</>}
+          {backendStatus === "waking" && <><span className={`size-1.5 rounded-full bg-amber-400${motionOff ? "" : " animate-pulse"}`} />WAKING ML ENGINE...</>}
           {backendStatus === "ready" && <><span className="size-1.5 rounded-full bg-emerald-400" />ENGINE READY</>}
           {backendStatus === "error" && <><span className="size-1.5 rounded-full bg-red-400" />ENGINE OFFLINE{onRetry && <button type="button" onClick={onRetry} className="ml-1 cursor-pointer text-zinc-100 underline decoration-white/40 hover:text-white">RETRY</button>}</>}
         </span>

@@ -104,6 +104,7 @@ test("EntryPortal uses single RAF parallax loop and Anime.js v4 APIs", () => {
     "bend: 0.4",
     "sheen: 0.6",
     "frost: 3",
+    "motionOff ?",
   ]) {
     assert.ok(src.includes(symbol), `missing ${symbol}`);
   }
