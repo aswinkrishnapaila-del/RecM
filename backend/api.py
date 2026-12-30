@@ -73,7 +73,7 @@ def _fetch_posters_batch(movie_ids: list[int]) -> dict[int, str]:
     unique_ids = list(dict.fromkeys(int(mid) for mid in movie_ids))
     if not os.getenv("TMDB_API_KEY", "").strip() or len(unique_ids) <= 1:
         return {mid: fetch_poster_url(mid) for mid in unique_ids}
-    with ThreadPoolExecutor(max_workers=min(8, len(unique_ids))) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         return dict(zip(unique_ids, pool.map(fetch_poster_url, unique_ids)))
 
 

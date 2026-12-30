@@ -17,6 +17,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const [initialSeed] = useState(() => initialMovies[0]?.title ?? "Inception");
   const [customSeed, setCustomSeed] = useState<string | null>(null);
+  const [sliderValue, setSliderValue] = useState(0.25);
   const [qualityWeight, setQualityWeight] = useState(0.25);
   const [query, setQuery] = useState("");
   const [catalogFallback, setCatalogFallback] = useState<Movie[]>([]);
@@ -107,22 +108,20 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
   useEffect(() => {
     if (activeGenre) return;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => {
-      fetchRecommendations(seedTitle, qualityWeight, 10, ctrl.signal)
-        .then((res) => {
-          if (ctrl.signal.aborted) return;
-          setSelected(res.selected);
-          setRecommendations(res.recommendations);
-          setActiveIndex((prev) => Math.min(prev, Math.max(0, res.recommendations.length - 1)));
-          setErrorState(null);
-          setLoadedKey(reqKey);
-        })
-        .catch((err) => {
-          if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
-          setErrorState({ key: reqKey, message: err instanceof Error ? err.message : "Failed to load recommendations" });
-        });
-    }, 120);
-    return () => { clearTimeout(timer); ctrl.abort(); };
+    fetchRecommendations(seedTitle, qualityWeight, 10, ctrl.signal)
+      .then((res) => {
+        if (ctrl.signal.aborted) return;
+        setSelected(res.selected);
+        setRecommendations(res.recommendations);
+        setActiveIndex((prev) => Math.min(prev, Math.max(0, res.recommendations.length - 1)));
+        setErrorState(null);
+        setLoadedKey(reqKey);
+      })
+      .catch((err) => {
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+        setErrorState({ key: reqKey, message: err instanceof Error ? err.message : "Failed to load recommendations" });
+      });
+    return () => ctrl.abort();
   }, [seedTitle, qualityWeight, reqKey, activeGenre]);
 
   useEffect(() => {
@@ -178,7 +177,7 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
               className="h-9 border-white/15 bg-white/[0.04] pl-9 text-sm text-zinc-100 placeholder:text-zinc-500"
             />
             {dropdownOpen && (searchResults.length > 0 || searchError || (trimmedQuery && searchSettled)) && (
-              <div className="absolute z-40 mt-2 max-h-72 w-full overflow-y-auto rounded-xl border border-white/15 bg-zinc-950/95 p-1 shadow-2xl backdrop-blur-md">
+              <div className="absolute z-40 mt-2 max-h-72 w-full overflow-y-auto rounded-xl border border-white/15 bg-zinc-950 p-1 shadow-xl">
                 {searchError ? (
                   <p className="px-3 py-2 text-xs text-red-300">{searchError}</p>
                 ) : searchResults.length === 0 ? (
@@ -232,9 +231,9 @@ export function MovieHub({ initialMovies = [] }: { initialMovies?: Movie[] }) {
           </div>
           <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/30 p-4">
             <div className="flex items-center justify-between font-mono text-[11px] tracking-[0.14em] text-zinc-300 uppercase">
-              <span>Quality Weight</span><span>{qualityWeight.toFixed(2)}</span>
+              <span>Quality Weight</span><span>{sliderValue.toFixed(2)}</span>
             </div>
-            <Slider min={0} max={0.5} step={0.05} value={qualityWeight} aria-label="Quality Weight" onValueChange={(v) => setQualityWeight(Array.isArray(v) ? v[0] : v)} />
+            <Slider min={0} max={0.5} step={0.05} value={sliderValue} aria-label="Quality Weight" onValueChange={(v) => setSliderValue(Array.isArray(v) ? v[0] : v)} onValueCommitted={(v) => setQualityWeight(Array.isArray(v) ? v[0] : v)} />
             <p className="font-mono text-[10px] text-zinc-500">0.00 pure content · 0.50 balanced quality</p>
           </div>
         </section>

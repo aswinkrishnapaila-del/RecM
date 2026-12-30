@@ -40,7 +40,7 @@ test("EntryPortal renders studio blueprint, Liquid Glass CTA, and handles custom
     assert.match(html, /SCALE 1:1/);
     assert.match(html, /Enter Studio/);
     assert.match(html, /aria-pressed="false"/);
-    assert.match(html, /data-liquid-glass/);
+    assert.equal((html.match(/data-liquid-glass/g) ?? []).length, 1);
     assert.match(html, /display:inline-flex/);
     assert.equal((html.match(/data-blueprint-col/g) ?? []).length, 12);
     assert.equal((html.match(/portal-still/g) ?? []).length, 4);
@@ -69,7 +69,7 @@ test("EntryPortal renders studio blueprint, Liquid Glass CTA, and handles custom
   }
 });
 
-test("EntryPortal subscribes to reduced-motion changes, uses Anime.js v4 APIs, and stays <= 115 lines", () => {
+test("EntryPortal uses single RAF parallax loop, Anime.js v4 APIs, and stays <= 115 lines", () => {
   const src = readFileSync(resolve(frontendRoot, "src/components/EntryPortal.tsx"), "utf-8");
   for (const symbol of [
     "createScope",
@@ -80,6 +80,10 @@ test("EntryPortal subscribes to reduced-motion changes, uses Anime.js v4 APIs, a
     "addEventListener",
     "removeEventListener",
     "onPointerLeave",
+    "rafRef",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
+    "translate3d(",
     "strength: 0.35",
     "depth: 0.6",
     "curvature: 0.45",

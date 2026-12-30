@@ -77,10 +77,14 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     assert.match(carouselHtml, /58% MATCH/);
     assert.match(carouselHtml, /Previous recommendation/);
     assert.match(carouselHtml, /Next recommendation/);
-    assert.equal((carouselHtml.match(/data-liquid-glass/g) ?? []).length, 3);
+    assert.equal((carouselHtml.match(/data-liquid-glass/g) ?? []).length, 0);
     assert.match(carouselHtml, /z-index:20/);
     assert.match(carouselHtml, /data-card-index="4"[^>]*aria-hidden="true"/);
+    assert.match(carouselHtml, /data-card-index="4"[^>]*visibility:hidden/);
     assert.match(carouselHtml, /data-card-index="4"[^>]*pointer-events:none/);
+    assert.match(carouselHtml, /decoding="async"/);
+    assert.match(carouselHtml, /loading="eager"/);
+    assert.match(carouselHtml, /loading="lazy"/);
     assert.match(carouselHtml, /data-card-index="0"[^>]*><button[^>]*tabindex="0"[^>]*>[\s\S]*?The Prestige/i);
     assert.match(carouselHtml, /data-card-index="1"[^>]*><button[^>]*tabindex="-1"[^>]*>[\s\S]*?Interstellar/i);
 
@@ -170,13 +174,14 @@ test("MovieCarousel, MovieHub, and App enforce roving tabIndex, loading state, a
     assert.match(appHtml, /Enter Studio/);
 
     const carouselSrc = readFileSync(resolve(frontendRoot, "src/components/MovieCarousel.tsx"), "utf-8");
-    for (const sym of ["createScope", "animate", "scope.revert()", "useLayoutEffect", "utils.set", "ArrowLeft", "ArrowRight", "e.currentTarget.focus", "onToggleWatchlist", "e.stopPropagation()"]) {
+    for (const sym of ["createScope", "animate", "scope.revert()", "useLayoutEffect", "utils.set", "ArrowLeft", "ArrowRight", "e.currentTarget.focus", "onToggleWatchlist", "e.stopPropagation()", "cardRefs", "translateX", 'composition: "replace"', "duration: 420", 'ease: "outExpo"', "contain-layout", "contain-paint", 'decoding="async"']) {
       assert.ok(carouselSrc.includes(sym), `MovieCarousel missing ${sym}`);
     }
+    assert.ok(!carouselSrc.includes("@samasante/liquid-glass") && !carouselSrc.includes("backdrop-blur"), "MovieCarousel must not use Glass or backdrop-blur");
     assert.ok(carouselSrc.includes("[activeIndex, items]"), "MovieCarousel effect must watch [activeIndex, items]");
 
     const hubSrc = readFileSync(resolve(frontendRoot, "src/components/MovieHub.tsx"), "utf-8");
-    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "genreKey", "readWatchlist", "toggleWatchlistItem", "DialogDescription", ">Similar<", ">Remove<", "Find movies similar to", "from watchlist", "fetchTrailerKey", "Watch Trailer", "youtube-nocookie.com/embed/", "autoplay=1&rel=0", "aspect-video", "youtube.com/results?search_query=", "max-h-[90vh] overflow-y-auto"]) {
+    for (const sym of ["Dialog", "Slider", "Badge", "Input", "Use as Seed Movie", "remoteSearch.query", "setSelected(movie)", "movie.title !== seedTitle", "genreKey", "readWatchlist", "toggleWatchlistItem", "DialogDescription", ">Similar<", ">Remove<", "Find movies similar to", "from watchlist", "fetchTrailerKey", "Watch Trailer", "youtube-nocookie.com/embed/", "autoplay=1&rel=0", "aspect-video", "youtube.com/results?search_query=", "max-h-[90vh] overflow-y-auto", "sliderValue", "onValueCommitted"]) {
       assert.ok(hubSrc.includes(sym), `MovieHub missing ${sym}`);
     }
   } finally {
