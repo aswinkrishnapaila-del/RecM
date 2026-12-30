@@ -262,3 +262,45 @@ def test_movies_filters_by_genre_with_scifi_alias_and_weighted_score_order(tmp_p
         assert [m["title"] for m in client.get("/movies", params={"genre": "Sci-Fi", "q": "dark"}).json()["movies"]] == ["Dark SciFi"]
         assert client.get("/movies", params={"genre": "UnknownGenre"}).json()["movies"] == []
 
+
+def test_stored_poster_url_bypasses_tmdb_fetch_and_falls_back_when_missing(tmp_path: Path, monkeypatch):
+    from backend.api import _fetch_tmdb_poster, create_app
+
+    _fetch_tmdb_poster.cache_clear()
+    monkeypatch.setenv("TMDB_API_KEY", "live-key")
+    called_ids: list[str] = []
+
+    def fake_get(url: str, params=None, timeout=None):
+        called_ids.append(url.rsplit("/", 1)[-1])
+        r = Mock()
+        r.status_code = 200
+        r.json.return_value = {"poster_path": "/fallback.jpg"}
+        r.raise_for_status.return_value = None
+        return r
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    df = pd.DataFrame({
+        "id": pd.Series([1, 2, 3], dtype="int32"),
+        "title": pd.Series(["Stored Film", "Fallback Film", "Blank Film"], dtype="string"),
+        "overview": pd.Series(["a", "b", "c"], dtype="string"),
+        "genres_list": [["Drama"], ["Drama"], ["Drama"]],
+        "director": pd.Series(["D1", "D2", "D3"], dtype="string"),
+        "release_year": pd.Series([2010, 2011, 2012], dtype="Int16"),
+        "vote_average": pd.Series([8.0, 7.5, 7.0], dtype="float32"),
+        "vote_count": pd.Series([1000, 900, 800], dtype="int32"),
+        "weighted_score": pd.Series([8.0, 7.5, 7.0], dtype="float32"),
+        "poster_url": pd.Series(["https://upload.wikimedia.org/stored.jpg", pd.NA, ""], dtype="string"),
+    })
+    df.to_parquet(tmp_path / "movies.parquet", index=False)
+    np.savez_compressed(tmp_path / "top_k_sim.npz", indices=np.array([[1, 2], [0, 2], [0, 1]], dtype=np.int16), scores=np.full((3, 2), 0.7, dtype=np.float16))
+
+    with TestClient(create_app(tmp_path)) as client:
+        movies = {m["title"]: m["poster_url"] for m in client.get("/movies").json()["movies"]}
+        assert movies["Stored Film"] == "https://upload.wikimedia.org/stored.jpg"
+        assert movies["Fallback Film"] == "https://image.tmdb.org/t/p/w500/fallback.jpg"
+        assert movies["Blank Film"] == "https://image.tmdb.org/t/p/w500/fallback.jpg"
+        assert "1" not in called_ids
+        rec = client.get("/recommend", params={"title": "Stored Film", "top_n": 2}).json()
+        assert rec["selected"]["poster_url"] == "https://upload.wikimedia.org/stored.jpg"
+        assert "1" not in called_ids
+
